@@ -18,7 +18,10 @@ Open `index.html` in a browser (Chrome, Edge, Firefox or Safari). Then choose:
 - **Drawing style:** straight walls, or curvy tubes
 - **Outline:** square, circle, or hexagon (to the center only; rings are also center-only)
 - **Path character:** long winding routes, or many short dead ends
-- **Corridor, wall line, poster size (width and height for side by side), margin, finish area, fairness target**
+- **Paper:** a standard size (Letter, Legal, Tabloid, common posters, A4 to A0) in portrait or landscape, or
+  Custom size to type your own
+- **Corridor, wall line, margin, finish area, fairness target** (and poster size, or width and height for
+  side by side, when the paper is Custom)
 
 **Download PDF** gives a vector page at exactly the poster size; print it at 100%. **Answer key PDF**
 adds each player's route in colour. The **maze number** plus the settings always rebuild the same maze.

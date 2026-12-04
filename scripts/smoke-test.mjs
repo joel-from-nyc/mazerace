@@ -5,9 +5,9 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const m = html.match(/<script>\n([\s\S]*?)\/\* ---------- UI/);
+const m = html.match(/<script>\r?\n([\s\S]*?)\/\* ---------- UI/);
 if (!m) { console.error('Could not find the engine code. Is the "/* ---------- UI" marker still in index.html?'); process.exit(1); }
-const { makeModel, draw, toSVG, toPDF } = new Function(m[1] + '\nreturn {makeModel,draw,toSVG,toPDF};')();
+const { makeModel, draw, toSVG, toPDF, PAPER_BY_KEY } = new Function(m[1] + '\nreturn {makeModel,draw,toSVG,toPDF,PAPER_BY_KEY};')();
 
 const base = { race: 'center', layout: 'square', style: 'walls', shape: 'square', corridor: 15, wall: 2, size: 24,
   width: 36, height: 24, margin: 40, branch: 10, goal: 2.4, tol: 2, seed: 7, players: 4 };
@@ -68,6 +68,16 @@ for (const layout of ['square', 'hex', 'tri'])
 // the lanes error message, not a crash, when there are too many players for the poster
 try { makeModel({ ...base, race: 'lanes', width: 36, height: 12, players: 8 }); failures++; console.log('FAIL narrow lanes were accepted'); }
 catch (e) { console.log(`ok   lanes too narrow -> "${e.message}"`); }
+
+// a center race on A2 portrait (rectangular page): the PDF page is exactly 420 x 594 mm = 1190.55 x 1683.78 pt
+try {
+  const a2 = PAPER_BY_KEY.a2;
+  const M = makeModel({ ...base, pageW: a2.w, pageH: a2.h });
+  const mb = toPDF(draw(M, false), M.W, M.H).match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/);
+  if (!mb || Math.abs(mb[1] - 1190.55) > 0.01 || Math.abs(mb[2] - 1683.78) > 0.01) throw new Error(`MediaBox ${mb && mb[1]} x ${mb && mb[2]}`);
+  checkRoutes(M);
+  console.log(`ok   center A2 portrait -> MediaBox ${mb[1]} x ${mb[2]} pt`);
+} catch (e) { failures++; console.log(`FAIL center A2 portrait: ${e.message}`); }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll passed');
 process.exit(failures ? 1 : 0);

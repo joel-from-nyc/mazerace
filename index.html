@@ -47,6 +47,10 @@ fieldset:disabled legend{color:var(--muted)}
 .choices input:disabled+span{opacity:.45;cursor:not-allowed}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px 14px;margin-bottom:20px}
 .field{display:flex;flex-direction:column;min-width:0}
+.field.wide{grid-column:1/-1}
+.paperrow{display:grid;grid-template-columns:1fr auto;gap:8px}
+.paperrow select{width:100%;min-width:0}
+.paperrow select:last-child{width:auto}
 .field label{margin-bottom:4px;font-size:.95rem}
 .field small{color:var(--muted);font-size:.85rem;line-height:1.35;margin-top:3px}
 input[type=number],select{font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:6px 9px;width:100%}
@@ -172,18 +176,29 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <label for="wall">Wall line (mm)</label>
         <input type="number" id="wall" name="wall" min="0.5" max="8" step="0.5" value="2">
       </div>
+      <div class="field wide" id="paperField">
+        <label for="paperSel">Paper</label>
+        <div class="paperrow">
+          <select id="paperSel" name="paper"><option value="custom" selected>Custom size</option></select>
+          <select id="orient" name="orient" aria-label="Orientation">
+            <option value="portrait">Portrait</option>
+            <option value="landscape">Landscape</option>
+          </select>
+        </div>
+        <small id="paperNote">Pick a standard size, or Custom size to type your own.</small>
+      </div>
       <div class="field" id="sizeField">
         <label for="size">Poster (in)</label>
-        <input type="number" id="size" name="size" min="8" max="72" step="1" value="24">
+        <input type="number" id="size" name="size" min="8" max="72" step="any" value="24">
         <small>Square, this many inches per side</small>
       </div>
       <div class="field" id="widthField" hidden>
         <label for="width">Poster width (in)</label>
-        <input type="number" id="width" name="width" min="8" max="120" step="1" value="36">
+        <input type="number" id="width" name="width" min="8" max="120" step="any" value="36">
       </div>
       <div class="field" id="heightField" hidden>
         <label for="height">Poster height (in)</label>
-        <input type="number" id="height" name="height" min="8" max="120" step="1" value="24">
+        <input type="number" id="height" name="height" min="8" max="120" step="any" value="24">
         <small id="dirNote">Start on the left, finish on the right</small>
       </div>
       <div class="field">
@@ -522,12 +537,45 @@ function cellPolys(layout,cx,cy,Hx,Hy,p,inside,rng){
     :layout==='organic'?organicPolys(cx,cy,Hx,Hy,p,inside,rng):squarePolys(cx,cy,Hx,Hy,p,inside);
 }
 
+/* ---------- paper sizes (exact mm, short side first) ---------- */
+const PAPER=[
+  {group:'US office paper',items:[
+    {key:'letter',name:'Letter (8.5 × 11 in)',w:215.9,h:279.4},
+    {key:'legal',name:'Legal (8.5 × 14 in)',w:215.9,h:355.6},
+    {key:'tabloid',name:'Tabloid (11 × 17 in)',w:279.4,h:431.8}]},
+  {group:'US posters',items:[
+    {key:'p18x24',name:'18 × 24 in',w:457.2,h:609.6},
+    {key:'p24x36',name:'24 × 36 in',w:609.6,h:914.4},
+    {key:'p27x40',name:'27 × 40 in',w:685.8,h:1016}]},
+  {group:'ISO (European)',items:[
+    {key:'a4',name:'A4 (210 × 297 mm)',w:210,h:297},
+    {key:'a3',name:'A3 (297 × 420 mm)',w:297,h:420},
+    {key:'a2',name:'A2 (420 × 594 mm)',w:420,h:594},
+    {key:'a1',name:'A1 (594 × 841 mm)',w:594,h:841},
+    {key:'a0',name:'A0 (841 × 1189 mm)',w:841,h:1189}]}];
+const PAPER_BY_KEY={};PAPER.forEach(g=>g.items.forEach(i=>{PAPER_BY_KEY[i.key]=i;}));
+/* the page in mm: a preset's exact size if one is chosen (st.pageW, st.pageH), otherwise the inch boxes */
+function pageMM(st){
+  if(st.pageW>0&&st.pageH>0)return[st.pageW,st.pageH];
+  if(st.race==='lanes')return[st.width*25.4,st.height*25.4];
+  const S=st.size*25.4;return[S,S];
+}
+/* the error for a page that can't hold the corridors: names the widest corridor (mm, rounded down to 0.1)
+   that would fit with the current wall line and margin. maxPitch is the largest corridor+wall that passes. */
+function tooWide(maxPitch,st){
+  const mc=Math.floor((maxPitch-st.wall)*10)/10;
+  return new Error(mc>0
+    ?`The corridors are too wide for this page. With a ${st.wall} mm wall line and a ${st.margin} mm margin, the widest corridor that fits is ${mc.toFixed(1)} mm. Make the corridor or margin smaller, or the page bigger.`
+    :`No corridor fits on this page with a ${st.wall} mm wall line and a ${st.margin} mm margin. Make the margin or wall line smaller, or the page bigger.`);
+}
+
 function makeModel(st){return st.race==='lanes'?makeLaneModel(st):makeCenterModel(st);}
 
 function makeCenterModel(st){
-  const S=st.size*25.4,cx=S/2,cy=S/2,H=S/2-st.margin,c=st.corridor,w=st.wall,p=c+w,goalR=st.goal*p;
-  if(!(c>0&&w>0&&S>0))throw new Error('Enter a corridor width, wall line and poster size.');
-  if(H<7*p)throw new Error('The corridors are too wide for this poster. Make the corridor or margin smaller, or the poster bigger.');
+  // the page is W x PH; the maze (square, circle or hexagon) sits in the middle, sized by the shorter side
+  const [W,PH]=pageMM(st),cx=W/2,cy=PH/2,H=Math.min(W,PH)/2-st.margin,c=st.corridor,w=st.wall,p=c+w,goalR=st.goal*p;
+  if(!(c>0&&w>0&&W>0&&PH>0))throw new Error('Enter a corridor width, wall line and poster size.');
+  if(H<7*p)throw tooWide(H/7,st);
   const rng=mulberry(st.seed),shape=st.layout==='rings'?'circle':st.shape,inside=shapeTest(shape,cx,cy,H);
   const G=st.layout==='rings'?ringLayout(cx,cy,H,p,goalR):fromPolys(cellPolys(st.layout,cx,cy,H,H,p,inside,rng),cx,cy,goalR);
   const {nb,minPass}=prepare(G,p);
@@ -537,17 +585,17 @@ function makeCenterModel(st){
   let B=null;
   for(let t=0;t<ATTEMPTS;t++){const r=attempt(G,nb,goalPass,o,rng);if(r&&(!B||better(r,B)))B=r;}
   if(!B)throw new Error('Couldn’t place every start on this layout. Try a new maze, a smaller finish area, or a different outline.');
-  return{S,W:S,H:S,cx,cy,p,c,w,G,B,st,lanes:false};
+  return{S:Math.max(W,PH),W,H:PH,cx,cy,p,c,w,G,B,st,lanes:false};
 }
 
 /* side by side: starts along one short end, each player's own finish on the opposite end.
    Landscape posters run left to right (player 1 at the top); portrait posters run top to bottom (player 1 on the left). */
 function makeLaneModel(st){
-  const W=st.width*25.4,H=st.height*25.4,c=st.corridor,w=st.wall,p=c+w,P=st.players;
+  const [W,H]=pageMM(st),c=st.corridor,w=st.wall,p=c+w,P=st.players;
   if(!(c>0&&w>0&&W>0&&H>0))throw new Error('Enter a corridor width, wall line and poster size.');
   if(st.layout==='rings')throw new Error('Rings only work for race-to-the-center mazes. Pick another cell shape.');
   const cx=W/2,cy=H/2,Hx=W/2-st.margin,Hy=H/2-st.margin,across=W>=H;
-  if(Math.min(Hx,Hy)<3*p||Math.max(Hx,Hy)<7*p)throw new Error('The corridors are too wide for this poster. Make the corridor or margin smaller, or the poster bigger.');
+  if(Math.min(Hx,Hy)<3*p||Math.max(Hx,Hy)<7*p)throw tooWide(Math.min(Math.min(Hx,Hy)/3,Math.max(Hx,Hy)/7),st);
   const rng=mulberry(st.seed),inside=shapeTest('square',cx,cy,Hx,Hy);
   const G=fromPolys(cellPolys(st.layout,cx,cy,Hx,Hy,p,inside,rng),cx,cy,0);
   const {nb}=prepare(G,p);
@@ -713,9 +761,18 @@ const btns=['pdfBtn','keyBtn','svgBtn'].map(id=>document.getElementById(id));
 form.seed.value=1+Math.floor(Math.random()*9999);
 let model=null,timer=null,dl=null,dlChecked=!window.claude;
 
+/* paper presets: the select lists them; a chosen preset's exact mm go to the engine (never round-tripped through inches) */
+PAPER.forEach(g=>{const og=document.createElement('optgroup');og.label=g.group;
+  g.items.forEach(i=>{const o=document.createElement('option');o.value=i.key;o.textContent=i.name;og.appendChild(o);});form.paper.appendChild(og);});
+function presetMM(){
+  const it=PAPER_BY_KEY[form.paper.value];if(!it)return null;
+  return form.orient.value==='landscape'?[it.h,it.w]:[it.w,it.h];
+}
 function readState(){
   const n=(name,def)=>{const v=parseFloat(form[name].value);return Number.isFinite(v)?v:def;};
-  return{race:form.race.value,layout:form.layout.value,style:form.style.value,shape:form.shape.value,
+  const pm=presetMM();
+  return{race:form.race.value,paper:form.paper.value,orient:form.orient.value,pageW:pm?pm[0]:undefined,pageH:pm?pm[1]:undefined,
+    layout:form.layout.value,style:form.style.value,shape:form.shape.value,
     corridor:n('corridor',15),wall:n('wall',2),size:n('size',24),width:n('width',36),height:n('height',24),margin:n('margin',40),
     branch:n('branch',10),players:Math.min(8,Math.max(1,Math.round(n('players',4)))),goal:n('goal',2.4),tol:n('tol',2),seed:Math.max(1,Math.round(n('seed',1)))};
 }
@@ -725,17 +782,24 @@ function regenerate(){
   const ringsOpt=document.getElementById('ringsOpt');
   // side by side races run on rectangles, so rings (always circular) don't apply
   if(form.race.value==='lanes'&&form.layout.value==='rings')form.querySelector('input[name=layout][value=square]').checked=true;
-  const st=readState(),lanes=st.race==='lanes';
+  // a preset fills the inch boxes for display only (2 decimals); the engine uses the exact mm
+  const pm=presetMM();
+  if(pm){form.width.value=(pm[0]/25.4).toFixed(2);form.height.value=(pm[1]/25.4).toFixed(2);}
+  const st=readState(),lanes=st.race==='lanes',preset=!!pm,[pw,ph]=pageMM(st);
+  form.orient.hidden=!preset;
+  document.getElementById('paperNote').textContent=preset
+    ?`${PAPER_BY_KEY[st.paper].name}, ${st.orient}: ${+pw.toFixed(1)} × ${+ph.toFixed(1)} mm.`+(lanes?'':' The maze is centred on the page, sized by the shorter side.')
+    :'Pick a standard size, or keep Custom size and type your own.';
   ringsOpt.disabled=lanes;
   document.getElementById('lede').textContent=LEDE[st.race];
   document.getElementById('shapeSet').hidden=lanes;
   document.getElementById('shapeSet').disabled=st.layout==='rings';
   document.getElementById('goalField').hidden=lanes;
-  document.getElementById('sizeField').hidden=lanes;
+  document.getElementById('sizeField').hidden=lanes||preset;
   document.getElementById('widthField').hidden=!lanes;
   document.getElementById('heightField').hidden=!lanes;
-  document.getElementById('dirNote').textContent=st.width>=st.height?'Start on the left, finish on the right':'Start at the top, finish at the bottom';
-  paper.style.setProperty('--ar',lanes&&st.width>0&&st.height>0?st.width/st.height:1);
+  document.getElementById('dirNote').textContent=pw>=ph?'Start on the left, finish on the right':'Start at the top, finish at the bottom';
+  paper.style.setProperty('--ar',pw>0&&ph>0?pw/ph:1);
   try{model=makeModel(st);}
   catch(e){model=null;paper.innerHTML=`<div class="err">${e.message}</div>`;race.innerHTML='';summary.textContent='';btns.forEach(b=>b.disabled=true);return;}
   btns.forEach(b=>b.disabled=false);updateDlUI();paint();
@@ -752,7 +816,13 @@ function paint(){
     +(B.ok?'':` <span class="miss">This one missed your fairness target. Try New maze, or loosen the target.</span>`);
 }
 function schedule(){clearTimeout(timer);timer=setTimeout(regenerate,140);}
-form.addEventListener('input',schedule);
+// typing in any size box means a custom size; changing the race picks that race's usual orientation
+form.addEventListener('input',e=>{
+  const nm=e.target.name;
+  if(nm==='size'||nm==='width'||nm==='height')form.paper.value='custom';
+  else if(nm==='race')form.orient.value=form.race.value==='lanes'?'landscape':'portrait';
+  schedule();
+});
 form.addEventListener('submit',e=>e.preventDefault());
 answerBox.addEventListener('change',paint);
 document.getElementById('newBtn').addEventListener('click',()=>{form.seed.value=1+Math.floor(Math.random()*999999);regenerate();});
@@ -776,9 +846,9 @@ async function save(filename,data){
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);statusEl.textContent=`Saved ${filename}`;
   }
 }
-const baseName=()=>{const st=model.st;return st.race==='lanes'
-  ?`side-race-${st.players}p-${st.layout}-${st.style}-${st.width}x${st.height}in-${st.seed}`
-  :`race-maze-${st.players}p-${st.layout}-${st.style}-${st.seed}`;};
+const baseName=()=>{const st=model.st,preset=!!PAPER_BY_KEY[st.paper];return st.race==='lanes'
+  ?`side-race-${st.players}p-${st.layout}-${st.style}-${preset?st.paper+'-'+st.orient:st.width+'x'+st.height+'in'}-${st.seed}`
+  :`race-maze-${st.players}p-${st.layout}-${st.style}${preset?'-'+st.paper+'-'+st.orient:''}-${st.seed}`;};
 btns[0].addEventListener('click',()=>model&&save(baseName()+'.pdf',toPDF(draw(model,false),model.W,model.H)));
 btns[1].addEventListener('click',()=>model&&save(baseName()+'-answer-key.pdf',toPDF(draw(model,true),model.W,model.H)));
 btns[2].addEventListener('click',()=>model&&save(baseName()+(answerBox.checked?'-answer-key':'')+'.svg',toSVG(draw(model,answerBox.checked),model.W,model.H,false)));
