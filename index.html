@@ -67,7 +67,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .paper{--ar:1;width:100%;aspect-ratio:var(--ar);background:#FFFFFF;border-radius:2px;
   box-shadow:0 1px 0 rgba(0,0,0,.06),0 18px 40px -18px rgba(15,35,45,.45);position:relative}
 .paper svg{display:block;width:100%;height:100%}
-.paper .err{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#7A3300;font-weight:700}
+.paper .err{position:absolute;inset:0;display:grid;place-items:safe center;padding:24px;text-align:center;color:#7A3300;font-weight:700;overflow:auto}
+.fit{max-width:34em;margin-top:16px;padding:12px 14px;border:1.5px solid #7A3300;border-radius:10px;background:#FFF8EE;color:#222;font-weight:400;text-align:left}
+.fit p{margin:0 0 8px}
+.fit .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.fit button{color:#222;border-color:#222}
+.fit button.primary{color:var(--accent-ink);border-color:var(--accent)}
+.fitnote{margin:0;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;font-size:.9rem}
+.fitnote button{margin-top:8px}
 .under{display:flex;flex-direction:column;gap:14px;padding:4px 16px 28px;min-width:0}
 .race{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .race li{display:flex;align-items:center;gap:9px;min-width:0}
@@ -234,6 +241,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <div class="paper" id="paper"></div>
 </section>
 <aside class="under" aria-label="Results and downloads">
+    <div class="fitnote" id="fitNote" hidden></div>
     <ol class="race" id="race" aria-label="Route length for each player"></ol>
     <p class="summary" id="summary"></p>
     <div class="actions">
@@ -564,9 +572,31 @@ function pageMM(st){
    that would fit with the current wall line and margin. maxPitch is the largest corridor+wall that passes. */
 function tooWide(maxPitch,st){
   const mc=Math.floor((maxPitch-st.wall)*10)/10;
-  return new Error(mc>0
+  return tooSmall(mc>0
     ?`The corridors are too wide for this page. With a ${st.wall} mm wall line and a ${st.margin} mm margin, the widest corridor that fits is ${mc.toFixed(1)} mm. Make the corridor or margin smaller, or the page bigger.`
     :`No corridor fits on this page with a ${st.wall} mm wall line and a ${st.margin} mm margin. Make the margin or wall line smaller, or the page bigger.`);
+}
+/* errors that mean "this page is too small for these settings" carry tooSmall, so the UI can offer FIT settings */
+function tooSmall(msg){const e=new Error(msg);e.tooSmall=true;return e;}
+/* Settings that fit each paper that can't hold the default 15 mm corridor and 40 mm margin (wall 2 mm).
+   Each corridor is the largest (0.5 mm steps) that builds at 4 players in both race types and both orientations
+   (square layout, walls, seeds 1 to 3); the margin is fitMargin(corridor, 2). Papers that fit at 15/40 have no entry. */
+const FIT={
+  letter:{corridor:9.5,margin:27},
+  legal:{corridor:9.5,margin:27},
+  tabloid:{corridor:12.5,margin:34},
+  a4:{corridor:9,margin:26},
+  a3:{corridor:13.5,margin:36}};
+const fitMargin=(c,w)=>Math.max(15,Math.round(2.35*(c+w)));
+/* the corridor and margin to offer for st's paper: the FIT values, stepped down by 0.5 mm (margin following
+   fitMargin) until st builds, or 5 mm. null: no FIT entry. {ok:false}: nothing down to 5 mm builds. Never touches players. */
+function fitPlan(st){
+  const t=FIT[st.paper];if(!t)return null;
+  for(let c=t.corridor;c>=5;c-=0.5){
+    const m=c===t.corridor?t.margin:fitMargin(c,st.wall);
+    try{makeModel({...st,corridor:c,margin:m});return{ok:true,corridor:c,margin:m};}catch(e){}
+  }
+  return{ok:false};
 }
 
 function makeModel(st){return st.race==='lanes'?makeLaneModel(st):makeCenterModel(st);}
@@ -606,7 +636,7 @@ function makeLaneModel(st){
   G.nodes.forEach(n=>{const v=V(n.x,n.y);vLo=Math.min(vLo,v);vHi=Math.max(vHi,v);});
   vLo-=p/2;vHi+=p/2;
   const L=(vHi-vLo)/P;
-  if(L<2.5*p)throw new Error(`The lanes are too narrow for ${P} players. Make the poster ${across?'taller':'wider'}, the corridor narrower, or use fewer players.`);
+  if(L<2.5*p)throw tooSmall(`The lanes are too narrow for ${P} players. Make the poster ${across?'taller':'wider'}, the corridor narrower, or use fewer players.`);
   const tn=G.nodes.map(n=>(V(n.x,n.y)-vLo)/L),starts=[],finishes=[];
   G.boundary.forEach((b,bi)=>{
     b.t=(V(b.mx,b.my)-vLo)/L;if(!b.ok)return;const u=U(b.mx,b.my);
@@ -760,6 +790,7 @@ const form=document.getElementById('f'),paper=document.getElementById('paper'),r
 const btns=['pdfBtn','keyBtn','svgBtn'].map(id=>document.getElementById(id));
 form.seed.value=1+Math.floor(Math.random()*9999);
 let model=null,timer=null,dl=null,dlChecked=!window.claude;
+let offerNext=false,undoFit=null;   // offerNext: the last change was to the paper menu or orientation
 
 /* paper presets: the select lists them; a chosen preset's exact mm go to the engine (never round-tripped through inches) */
 PAPER.forEach(g=>{const og=document.createElement('optgroup');og.label=g.group;
@@ -778,7 +809,21 @@ function readState(){
 }
 const LEDE={center:'Players start around the edge at the same time. Each has a separate route to the star, and the routes are close to the same length.',
   lanes:'Players start side by side at one end at the same time. Each has a separate route to their own numbered star at the far end, and the routes are close to the same length.'};
+const shortName=k=>PAPER_BY_KEY[k].name.replace(/ \(.*\)$/,'');
+const num=n=>String(+n.toFixed(1));
+/* the inline offer shown under the error when a paper change leaves the page too small */
+function offerHTML(st,plan){
+  const nm=shortName(st.paper),keep=`<button type="button" data-fit="keep">Keep my settings</button>`;
+  if(!plan.ok)return`<div class="fit"><p>Even with 5 mm corridors this maze doesn’t fit ${nm} with your other settings. Try fewer players, or keep your settings and choose a different paper.</p><div class="btns">${keep}</div></div>`;
+  const ch=[];
+  if(plan.corridor!==st.corridor)ch.push(`corridor ${num(st.corridor)} → ${num(plan.corridor)} mm`);
+  if(plan.margin!==st.margin)ch.push(`margin ${num(st.margin)} → ${num(plan.margin)} mm`);
+  const text=ch.join(', ');
+  return`<div class="fit"><p><strong>Load settings that fit ${nm}?</strong> The maze will change: ${text.charAt(0).toUpperCase()+text.slice(1)}. Race type, layout, style, outline, players, path character, fairness and maze number are kept.</p>`
+    +`<div class="btns"><button type="button" class="primary" data-fit="load">Load settings for ${nm}</button>${keep}</div></div>`;
+}
 function regenerate(){
+  const offer=offerNext;offerNext=false;
   const ringsOpt=document.getElementById('ringsOpt');
   // side by side races run on rectangles, so rings (always circular) don't apply
   if(form.race.value==='lanes'&&form.layout.value==='rings')form.querySelector('input[name=layout][value=square]').checked=true;
@@ -801,7 +846,13 @@ function regenerate(){
   document.getElementById('dirNote').textContent=pw>=ph?'Start on the left, finish on the right':'Start at the top, finish at the bottom';
   paper.style.setProperty('--ar',pw>0&&ph>0?pw/ph:1);
   try{model=makeModel(st);}
-  catch(e){model=null;paper.innerHTML=`<div class="err">${e.message}</div>`;race.innerHTML='';summary.textContent='';btns.forEach(b=>b.disabled=true);return;}
+  catch(e){
+    model=null;race.innerHTML='';summary.textContent='';btns.forEach(b=>b.disabled=true);
+    const plan=offer&&e.tooSmall?fitPlan(st):null;
+    paper.innerHTML=`<div class="err"><div>${e.message}${plan?offerHTML(st,plan):''}</div></div>`;
+    if(plan&&plan.ok)paper.dataset.corridor=plan.corridor,paper.dataset.margin=plan.margin;
+    return;
+  }
   btns.forEach(b=>b.disabled=false);updateDlUI();paint();
 }
 function paint(){
@@ -819,11 +870,29 @@ function schedule(){clearTimeout(timer);timer=setTimeout(regenerate,140);}
 // typing in any size box means a custom size; changing the race picks that race's usual orientation
 form.addEventListener('input',e=>{
   const nm=e.target.name;
+  offerNext=nm==='paper'||nm==='orient';
+  hideFitNote();
   if(nm==='size'||nm==='width'||nm==='height')form.paper.value='custom';
   else if(nm==='race')form.orient.value=form.race.value==='lanes'?'landscape':'portrait';
   schedule();
 });
 form.addEventListener('submit',e=>e.preventDefault());
+/* the offer's two buttons, and the undo note after loading */
+const fitNote=document.getElementById('fitNote');
+function hideFitNote(){undoFit=null;fitNote.hidden=true;fitNote.textContent='';}
+paper.addEventListener('click',e=>{
+  const b=e.target.closest('[data-fit]');if(!b)return;
+  if(b.dataset.fit==='keep'){regenerate();return;}
+  const c=+paper.dataset.corridor,m=+paper.dataset.margin;
+  undoFit={corridor:form.corridor.value,margin:form.margin.value};
+  form.corridor.value=c;form.margin.value=m;regenerate();
+  fitNote.innerHTML=`Loaded settings for ${shortName(form.paper.value)}: corridor ${num(+undoFit.corridor)} → ${num(c)} mm, margin ${num(+undoFit.margin)} → ${num(m)} mm.<br><button type="button" id="undoBtn">Undo</button>`;
+  fitNote.hidden=false;
+});
+fitNote.addEventListener('click',e=>{
+  if(!e.target.closest('#undoBtn')||!undoFit)return;
+  form.corridor.value=undoFit.corridor;form.margin.value=undoFit.margin;hideFitNote();regenerate();
+});
 answerBox.addEventListener('change',paint);
 document.getElementById('newBtn').addEventListener('click',()=>{form.seed.value=1+Math.floor(Math.random()*999999);regenerate();});
 
