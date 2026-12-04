@@ -136,10 +136,16 @@ Player numbering: player 1 is at the top, and numbers go clockwise. Colours come
    letter or tabloid sheets for printers without large-format support, and greyscale-safe start
    badges (shapes as well as colours).
 7. **More layouts:** octagon-and-square ("upsilon") tiling, spiral or nautilus, and image-shaped outlines.
-8. Hosting: GitHub Pages would give students and teachers a link.
 
 ## Conventions
 - Units are mm throughout the engine. Inches appear only in the poster-size inputs and the paper names.
 - Keep the app openable as a single static file unless there's a strong reason to add a build step.
 - Run `npm test` after any engine change. Eyeball `npm run samples` output for visual regressions
   (`pdftoppm -r 30 -png out/square-4p.pdf preview` is handy).
+- Paper presets live in the `PAPER` table in exact mm. Never round-trip a preset through inches.
+
+## Version and shipping
+- Version is in `VERSION`: four segments, started at 0.0.0.1. Bump the last segment by one per shipped unit of work.
+- "Make it live": commit, then push `main` to `origin`. GitHub Pages serves `main` at
+  https://joel-from-nyc.github.io/mazerace/. There is no other deploy destination.
+- Never push the local `backup/*` branches.
