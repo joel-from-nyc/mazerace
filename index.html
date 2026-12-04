@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Race-to-the-center maze maker</title>
+<title>Race maze maker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
@@ -31,6 +31,7 @@ body{margin:0;background:var(--bg);color:var(--ink);
   font-family:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   font-size:16px;line-height:1.5}
 .app{display:grid;grid-template-columns:1fr}
+[hidden]{display:none!important}
 .panel{background:var(--panel);border-right:1px solid var(--line);padding:28px 24px 40px}
 h1{font-size:1.6rem;line-height:1.15;margin:0 0 8px;letter-spacing:-.01em}
 .lede{margin:0 0 24px;color:var(--muted);max-width:34ch}
@@ -59,7 +60,7 @@ button{font:inherit;font-weight:700;border-radius:10px;padding:9px 16px;cursor:p
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 button:disabled{opacity:.45;cursor:not-allowed}
 .stage{padding:20px 16px;min-width:0;display:grid;place-items:center}
-.paper{width:100%;aspect-ratio:1/1;background:#FFFFFF;border-radius:2px;
+.paper{--ar:1;width:100%;aspect-ratio:var(--ar);background:#FFFFFF;border-radius:2px;
   box-shadow:0 1px 0 rgba(0,0,0,.06),0 18px 40px -18px rgba(15,35,45,.45);position:relative}
 .paper svg{display:block;width:100%;height:100%}
 .paper .err{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#7A3300;font-weight:700}
@@ -89,7 +90,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   .app{height:100%;grid-template-columns:minmax(300px,340px) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
   .panel{grid-row:1 / 3;overflow-y:auto;overscroll-behavior:contain}
   .stage{container-type:size;min-height:0;padding:24px}
-  .paper{width:min(100cqw,100cqh);height:min(100cqw,100cqh)}
+  .paper{width:min(100cqw,calc(100cqh * var(--ar)));height:min(100cqh,calc(100cqw / var(--ar)))}
   .under{grid-column:2;background:var(--panel);border-top:1px solid var(--line);padding:14px 24px 16px}
 }
 /* wide screens: results move to their own column on the right */
@@ -107,9 +108,16 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <body>
 <main class="app">
 <aside class="panel">
-  <h1>Race-to-the-center mazes</h1>
-  <p class="lede">Players start around the edge at the same time. Each has a separate route to the star, and the routes are close to the same length.</p>
+  <h1>Race mazes</h1>
+  <p class="lede" id="lede">Players start around the edge at the same time. Each has a separate route to the star, and the routes are close to the same length.</p>
   <form id="f" autocomplete="off">
+    <fieldset>
+      <legend>Race</legend>
+      <div class="choices">
+        <label><input type="radio" name="race" value="center" checked><span>To the center</span></label>
+        <label><input type="radio" name="race" value="lanes"><span>Side by side</span></label>
+      </div>
+    </fieldset>
     <fieldset>
       <legend>Players</legend>
       <div class="choices">
@@ -129,7 +137,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <label><input type="radio" name="layout" value="square" checked><span>Square</span></label>
         <label><input type="radio" name="layout" value="hex"><span>Hexagon</span></label>
         <label><input type="radio" name="layout" value="tri"><span>Triangle</span></label>
-        <label><input type="radio" name="layout" value="rings"><span>Rings</span></label>
+        <label><input type="radio" name="layout" value="rings" id="ringsOpt"><span>Rings</span></label>
         <label><input type="radio" name="layout" value="organic"><span>Organic</span></label>
       </div>
     </fieldset>
@@ -164,10 +172,19 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <label for="wall">Wall line (mm)</label>
         <input type="number" id="wall" name="wall" min="0.5" max="8" step="0.5" value="2">
       </div>
-      <div class="field">
+      <div class="field" id="sizeField">
         <label for="size">Poster (in)</label>
         <input type="number" id="size" name="size" min="8" max="72" step="1" value="24">
         <small>Square, this many inches per side</small>
+      </div>
+      <div class="field" id="widthField" hidden>
+        <label for="width">Poster width (in)</label>
+        <input type="number" id="width" name="width" min="8" max="120" step="1" value="36">
+      </div>
+      <div class="field" id="heightField" hidden>
+        <label for="height">Poster height (in)</label>
+        <input type="number" id="height" name="height" min="8" max="120" step="1" value="24">
+        <small id="dirNote">Start on the left, finish on the right</small>
       </div>
       <div class="field">
         <label for="margin">Margin (mm)</label>
@@ -181,7 +198,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       </div>
     </div>
 
-    <div class="slider">
+    <div class="slider" id="goalField">
       <label for="goal" style="font-weight:700;display:block">Finish area size</label>
       <input type="range" id="goal" name="goal" min="1.5" max="4.5" step="0.1" value="2.4">
       <div class="ends"><span>Small</span><span>Large</span></div>
@@ -229,26 +246,27 @@ function angDiff(a,b){let d=Math.abs(a-b)%(2*Math.PI);return d>Math.PI?2*Math.PI
 function centroid(P){let A=0,x=0,y=0;for(let i=0;i<P.length;i++){const [x0,y0]=P[i],[x1,y1]=P[(i+1)%P.length];const c=x0*y1-x1*y0;A+=c;x+=(x0+x1)*c;y+=(y0+y1)*c;}
   A/=2;if(Math.abs(A)<1e-9)return{x:P.reduce((s,q)=>s+q[0],0)/P.length,y:P.reduce((s,q)=>s+q[1],0)/P.length};return{x:x/(6*A),y:y/(6*A)};}
 
-function shapeTest(shape,cx,cy,H){
+function shapeTest(shape,cx,cy,H,Hy=H){
   const e=0.01,k=Math.sqrt(3)/2;
   if(shape==='circle')return(x,y)=>Math.hypot(x-cx,y-cy)<=H+e;
   if(shape==='hexagon')return(x,y)=>{const dx=Math.abs(x-cx),dy=Math.abs(y-cy);return dy<=k*H+e&&k*dx+0.5*dy<=k*H+e;};
-  return(x,y)=>Math.abs(x-cx)<=H+e&&Math.abs(y-cy)<=H+e;
+  return(x,y)=>Math.abs(x-cx)<=H+e&&Math.abs(y-cy)<=Hy+e;   // square, or a rectangle when Hy differs
 }
 
-/* ---------- cell layouts (all vertices come from integer lattices so shared edges match exactly) ---------- */
-function squarePolys(cx,cy,H,p,inside){
-  const n=Math.floor(2*H/p),x0=cx-n*p/2,y0=cy-n*p/2,out=[];
+/* ---------- cell layouts (all vertices come from integer lattices so shared edges match exactly) ----------
+   Each fills the box cx±Hx, cy±Hy; inside() clips it to the outline. */
+function squarePolys(cx,cy,Hx,Hy,p,inside){
+  const nx=Math.floor(2*Hx/p),ny=Math.floor(2*Hy/p),x0=cx-nx*p/2,y0=cy-ny*p/2,out=[];
   const X=i=>x0+i*p,Y=j=>y0+j*p;
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
     const P=[[X(i),Y(j)],[X(i+1),Y(j)],[X(i+1),Y(j+1)],[X(i),Y(j+1)]];
     if(P.every(v=>inside(v[0],v[1])))out.push(P);
   }
   return out;
 }
-function hexPolys(cx,cy,H,p,inside){
+function hexPolys(cx,cy,Hx,Hy,p,inside){
   const R=p,hx=Math.sqrt(3)*R/2,hy=R/2;                  // edge length = corridor pitch
-  const J=Math.ceil(H/(1.5*R))+1,I=Math.ceil(H/(Math.sqrt(3)*R))+1,out=[];
+  const J=Math.ceil(Hy/(1.5*R))+1,I=Math.ceil(Hx/(Math.sqrt(3)*R))+1,out=[];
   const pt=(u,v)=>[cx+u*hx,cy+v*hy];
   for(let j=-J;j<=J;j++)for(let i=-I;i<=I;i++){
     const v=3*j,u=2*i+(Math.abs(j)%2);
@@ -257,10 +275,10 @@ function hexPolys(cx,cy,H,p,inside){
   }
   return out;
 }
-function triPolys(cx,cy,H,p,inside){
+function triPolys(cx,cy,Hx,Hy,p,inside){
   const a=p*Math.sqrt(3),h=a*Math.sqrt(3)/2;            // incircle diameter = pitch
   const pt=(m,r)=>[cx+m*a/2,cy+(r-0.5)*h];
-  const Rr=Math.ceil(H/h)+1,M=Math.ceil(2*H/a)+2,out=[];
+  const Rr=Math.ceil(Hy/h)+1,M=Math.ceil(2*Hx/a)+2,out=[];
   for(let r=-Rr;r<=Rr;r++)for(let k=-M;k<=M;k++){
     const up=(((k+r)%2)+2)%2===0;
     const P=up?[pt(k,r),pt(k+1,r+1),pt(k-1,r+1)]:[pt(k-1,r),pt(k+1,r),pt(k,r+1)];
@@ -268,12 +286,12 @@ function triPolys(cx,cy,H,p,inside){
   }
   return out;
 }
-function organicPolys(cx,cy,H,p,inside,rng){
+function organicPolys(cx,cy,Hx,Hy,p,inside,rng){
   if(!window.d3)throw new Error('The organic layout needs a library that didn’t load. Check your connection and reload.');
   const d=1.8*p,dy=d*Math.sqrt(3)/2,pts=[];let row=0;
-  for(let y=cy-H+d/2;y<=cy+H;y+=dy,row++)for(let x=cx-H+d/2+(row%2?d/2:0);x<=cx+H;x+=d){
+  for(let y=cy-Hy+d/2;y<=cy+Hy;y+=dy,row++)for(let x=cx-Hx+d/2+(row%2?d/2:0);x<=cx+Hx;x+=d){
     const jx=x+(rng()-.5)*d*.6,jy=y+(rng()-.5)*d*.6;if(inside(jx,jy))pts.push([jx,jy]);}
-  const bounds=[cx-H,cy-H,cx+H,cy+H];
+  const bounds=[cx-Hx,cy-Hy,cx+Hx,cy+Hy];
   for(let it=0;it<3;it++){const vor=d3.Delaunay.from(pts).voronoi(bounds);
     for(let i=0;i<pts.length;i++){const poly=vor.cellPolygon(i);if(!poly)continue;const c=d3.polygonCentroid(poly);if(inside(c[0],c[1]))pts[i]=c;}}
   const vor=d3.Delaunay.from(pts).voronoi(bounds),out=[];
@@ -281,11 +299,11 @@ function organicPolys(cx,cy,H,p,inside,rng){
   return out;
 }
 
-/* polygons -> graph with a merged finish area at the center */
+/* polygons -> graph with a merged finish area at the center (goalR 0: no finish area, for side-by-side races) */
 function fromPolys(polys,cx,cy,goalR){
   const cen=polys.map(centroid);
   const isGoal=cen.map(c=>Math.hypot(c.x-cx,c.y-cy)<goalR);
-  if(!isGoal.some(Boolean)){let bi=0,bd=Infinity;cen.forEach((c,i)=>{const d=Math.hypot(c.x-cx,c.y-cy);if(d<bd){bd=d;bi=i;}});isGoal[bi]=true;}
+  if(goalR>0&&!isGoal.some(Boolean)){let bi=0,bd=Infinity;cen.forEach((c,i)=>{const d=Math.hypot(c.x-cx,c.y-cy);if(d<bd){bd=d;bi=i;}});isGoal[bi]=true;}
   const idx=[],nodes=[];cen.forEach((c,i)=>{if(isGoal[i])idx.push(-1);else{idx.push(nodes.length);nodes.push(c);}});
   const edges=[],goalEdges=[],boundary=[],open=new Map();
   const key=q=>Math.round(q[0]*1000)+','+Math.round(q[1]*1000);
@@ -339,20 +357,20 @@ function ringLayout(cx,cy,H,p,R0){
   return{nodes,edges,goalEdges,boundary};
 }
 
-/* ---------- maze growth: four regions grown together from four center doors ---------- */
+/* ---------- maze growth (race to the center): regions grown together from doors into the finish area ---------- */
 function better(a,b){if(a.ok!==b.ok)return a.ok;return a.ok?a.mean>b.mean:a.rel<b.rel;}
 
 // ways to match territories to starts: every rotation, in both directions
 function assignments(P){const out=[];for(let r=0;r<P;r++){out.push(Array.from({length:P},(_,k)=>(k+r)%P));out.push(Array.from({length:P},(_,k)=>((r-k)%P+P)%P));}return out;}
 const TREES=12;
 
-/* random spanning tree of one region, grown from its center door */
-function regionTree(G,nb,region,k,door,o,rng){
+/* random spanning tree of one region, grown from its door cell (d0 = distance already covered at the door) */
+function regionTree(G,nb,region,k,door,d0,q,rng){
   const parent=new Map(),dist=new Map(),pass=[];
-  const n0=G.nodes[door];parent.set(door,-1);dist.set(door,Math.hypot(n0.x-o.cx,n0.y-o.cy));
+  parent.set(door,-1);dist.set(door,d0);
   const A=[door];
   while(A.length){
-    const ai=rng()<o.q?Math.floor(rng()*A.length):A.length-1,c=A[ai];
+    const ai=rng()<q?Math.floor(rng()*A.length):A.length-1,c=A[ai];
     const opts=nb[c].filter(e=>region[e[0]]===k&&!parent.has(e[0]));
     if(!opts.length){A.splice(ai,1);continue;}
     const [to,id]=opts[Math.floor(rng()*opts.length)],a=G.nodes[c],b=G.nodes[to];
@@ -360,6 +378,48 @@ function regionTree(G,nb,region,k,door,o,rng){
   }
   return{parent,dist,pass};
 }
+
+/* grow P territories at once from their seed cells; the smallest grows next, so they interlock.
+   allowed(k,i) limits which cells territory k may claim (always true for the center race). */
+function growTerritories(nb,region,seeds,q,rng,allowed){
+  const P=seeds.length,active=seeds.map(a=>[a]),size=new Array(P).fill(1);
+  seeds.forEach((a,k)=>{region[a]=k;});
+  for(;;){
+    let k=-1;for(let r=0;r<P;r++){if(!active[r].length)continue;if(k<0||size[r]<size[k])k=r;}
+    if(k<0)break;
+    const A=active[k],ai=rng()<q?Math.floor(rng()*A.length):A.length-1,c=A[ai];
+    const opts=nb[c].filter(e=>region[e[0]]<0&&(!allowed||allowed(k,e[0])));
+    if(!opts.length){A.splice(ai,1);continue;}
+    const to=opts[Math.floor(rng()*opts.length)][0];region[to]=k;A.push(to);size[k]++;
+  }
+}
+
+/* sliding window over candidates sorted by distance: the longest set of routes, one per territory, within tol */
+function scanWindow(list,P,tol,win){
+  const cnt=new Array(P).fill(0);let have=0,l=0;
+  for(let r=0;r<list.length;r++){
+    if(cnt[list[r].k]++===0)have++;
+    while(have===P){
+      const lo=list[l].d,hi=list[r].d,mean=(lo+hi)/2,rel=(hi-lo)/mean,w={list,l,r,rel,mean,ok:rel<=tol};
+      if(!win||better(w,win))win=w;
+      if(--cnt[list[l].k]===0)have--;l++;
+    }
+  }
+  return win;
+}
+// from the winning window, each territory's candidate closest to the window's middle
+function pickRoutes(win,P){
+  const mid=(win.list[win.l].d+win.list[win.r].d)/2,pick=[];
+  for(let k=0;k<P;k++){let best=null;for(let i=win.l;i<=win.r;i++){const c=win.list[i];if(c.k!==k)continue;if(!best||Math.abs(c.d-mid)<Math.abs(best.d-mid))best=c;}pick.push(best);}
+  return pick;
+}
+// merge the chosen tree of each territory into one maze
+function assemble(N,nEdges,trees,pick){
+  const parent=new Int32Array(N).fill(-1),passage=new Uint8Array(nEdges);
+  pick.forEach((c,k)=>{const t=trees[k][c.ti];t.parent.forEach((v,key)=>{parent[key]=v;});t.pass.forEach(id=>{passage[id]=1;});});
+  return{parent,passage};
+}
+const spread=entries=>{const ds=entries.map(e=>e.d),mean=ds.reduce((s,v)=>s+v,0)/ds.length;return{mean,rel:(Math.max(...ds)-Math.min(...ds))/mean};};
 
 function attempt(G,nb,goalPass,o,rng){
   const {cx,cy,tol,P}=o,N=G.nodes.length,SIDE=startAngles(P),SECTOR=sectorFor(P);
@@ -373,18 +433,10 @@ function attempt(G,nb,goalPass,o,rng){
     if(best<0)return null;used.add(G.goalEdges[best].a);doors.push(best);
   }
   // 2. split the cells into interlocking territories grown together (smallest grows next)
-  const active=Array.from({length:P},()=>[]),size=new Array(P).fill(1);
-  doors.forEach((gi,k)=>{const a=G.goalEdges[gi].a;region[a]=k;active[k].push(a);});
-  for(;;){
-    let k=-1;for(let r=0;r<P;r++){if(!active[r].length)continue;if(k<0||size[r]<size[k])k=r;}
-    if(k<0)break;
-    const A=active[k],ai=rng()<o.q?Math.floor(rng()*A.length):A.length-1,c=A[ai];
-    const opts=nb[c].filter(e=>region[e[0]]<0);
-    if(!opts.length){A.splice(ai,1);continue;}
-    const to=opts[Math.floor(rng()*opts.length)][0];region[to]=k;A.push(to);size[k]++;
-  }
+  growTerritories(nb,region,doors.map(gi=>G.goalEdges[gi].a),o.q,rng);
   // 3. several candidate mazes inside each territory
-  const trees=doors.map((_,k)=>{const door=G.goalEdges[doors[k]].a,t=[];for(let i=0;i<TREES;i++)t.push(regionTree(G,nb,region,k,door,o,rng));return t;});
+  const trees=doors.map((_,k)=>{const door=G.goalEdges[doors[k]].a,n0=G.nodes[door],d0=Math.hypot(n0.x-cx,n0.y-cy),t=[];
+    for(let i=0;i<TREES;i++)t.push(regionTree(G,nb,region,k,door,d0,o.q,rng));return t;});
   // 4. possible starts: (territory, tree, side, boundary opening)
   const cands=[];
   G.boundary.forEach((b,bi)=>{
@@ -394,43 +446,67 @@ function attempt(G,nb,goalPass,o,rng){
     trees[k].forEach((t,ti)=>cands.push({d:t.dist.get(b.a)+tail,k,s,ti,bi}));
   });
   cands.sort((x,y)=>x.d-y.d);
-  // 5. for every way of matching territories to sides, find the longest set of four near-equal routes
+  // 5. for every way of matching territories to sides, find the longest set of near-equal routes
   let win=null;
-  for(const perm of assignments(P)){
-    const list=cands.filter(c=>perm[c.k]===c.s);
-    const cnt=new Array(P).fill(0);let have=0,l=0;
-    for(let r=0;r<list.length;r++){
-      if(cnt[list[r].k]++===0)have++;
-      while(have===P){
-        const lo=list[l].d,hi=list[r].d,mean=(lo+hi)/2,rel=(hi-lo)/mean,w={list,l,r,rel,mean,ok:rel<=tol};
-        if(!win||better(w,win))win=w;
-        if(--cnt[list[l].k]===0)have--;l++;
-      }
-    }
-  }
+  for(const perm of assignments(P))win=scanWindow(cands.filter(c=>perm[c.k]===c.s),P,tol,win);
   if(!win)return null;
-  const mid=(win.list[win.l].d+win.list[win.r].d)/2,pick=[];
-  for(let k=0;k<P;k++){let best=null;for(let i=win.l;i<=win.r;i++){const c=win.list[i];if(c.k!==k)continue;if(!best||Math.abs(c.d-mid)<Math.abs(best.d-mid))best=c;}pick.push(best);}
+  const pick=pickRoutes(win,P);
   // 6. assemble the chosen trees
-  const parent=new Int32Array(N).fill(-1),passage=new Uint8Array(G.edges.length);
-  pick.forEach((c,k)=>{const t=trees[k][c.ti];t.parent.forEach((v,key)=>{parent[key]=v;});t.pass.forEach(id=>{passage[id]=1;});});
+  const {parent,passage}=assemble(N,G.edges.length,trees,pick);
   const entries=pick.slice().sort((a,b)=>a.s-b.s);           // player number follows the side: top, right, bottom, left
-  const ds=entries.map(e=>e.d),mean=ds.reduce((s,v)=>s+v,0)/P,rel=(Math.max(...ds)-Math.min(...ds))/mean;
+  const {mean,rel}=spread(entries);
   return{region,parent,passage,doors,entries,rel,mean,ok:rel<=tol};
 }
 
-function makeModel(st){
-  const S=st.size*25.4,cx=S/2,cy=S/2,H=S/2-st.margin,c=st.corridor,w=st.wall,p=c+w,goalR=st.goal*p;
-  if(!(c>0&&w>0&&S>0))throw new Error('Enter a corridor width, wall line and poster size.');
-  if(H<7*p)throw new Error('The corridors are too wide for this poster. Make the corridor or margin smaller, or the poster bigger.');
-  const rng=mulberry(st.seed),shape=st.layout==='rings'?'circle':st.shape,inside=shapeTest(shape,cx,cy,H);
-  let G;
-  if(st.layout==='rings')G=ringLayout(cx,cy,H,p,goalR);
-  else{
-    const polys=st.layout==='hex'?hexPolys(cx,cy,H,p,inside):st.layout==='tri'?triPolys(cx,cy,H,p,inside)
-      :st.layout==='organic'?organicPolys(cx,cy,H,p,inside,rng):squarePolys(cx,cy,H,p,inside);
-    G=fromPolys(polys,cx,cy,goalR);
+/* ---------- side-by-side race: lanes run from the start end of a long poster to the finish end ----------
+   t is a cell's position across the lanes, in lane widths: lane k covers k..k+1, player 1 is lane 0.
+   Lane k may claim cells in k-ov..k+1+ov, so neighbouring territories interlock in the overlap, while the
+   middle of each lane (its core) belongs to it alone. The core runs the full length, so every territory
+   is guaranteed to reach both ends. */
+function laneAttempt(G,nb,o,rng){
+  const {P,tol,tn,starts,finishes,ov,win:half}=o,N=G.nodes.length,region=new Int8Array(N).fill(-1);
+  const allowed=(k,i)=>tn[i]>=k-ov&&tn[i]<=k+1+ov;
+  const own=(k,i)=>(k===0||tn[i]>k+ov)&&(k===P-1||tn[i]<k+1-ov);
+  // start and finish markers stay near the middle of their lane, so neighbouring badges never collide
+  const inLane=(k,bi)=>Math.abs(G.boundary[bi].t-(k+0.5))<=half;
+  // 1. a seed cell on the finish edge of each lane
+  const seeds=[];
+  for(let k=0;k<P;k++){
+    const opts=finishes.filter(bi=>inLane(k,bi)&&own(k,G.boundary[bi].a));
+    if(!opts.length)return null;
+    seeds.push(G.boundary[opts[Math.floor(rng()*opts.length)]].a);
   }
+  // 2. interlocking territories, one per lane
+  growTerritories(nb,region,seeds,o.q,rng,allowed);
+  // 3. candidate mazes in each territory, each grown from a random finish opening of that territory
+  const trees=[];
+  for(let k=0;k<P;k++){
+    const doors=finishes.filter(bi=>region[G.boundary[bi].a]===k&&inLane(k,bi)),t=[];
+    for(let i=0;i<TREES;i++){
+      const xb=doors[Math.floor(rng()*doors.length)],b=G.boundary[xb],n=G.nodes[b.a];
+      const tr=regionTree(G,nb,region,k,b.a,Math.hypot(b.mx-n.x,b.my-n.y),o.q,rng);tr.xb=xb;t.push(tr);
+    }
+    trees.push(t);
+  }
+  // 4. possible starts on the start edge: (territory, tree, opening)
+  const cands=[];
+  for(const bi of starts){
+    const b=G.boundary[bi],k=region[b.a];if(k<0||!inLane(k,bi))continue;
+    const n=G.nodes[b.a],tail=Math.hypot(b.mx-n.x,b.my-n.y);
+    trees[k].forEach((t,ti)=>{const d=t.dist.get(b.a);if(d!==undefined)cands.push({d:d+tail,k,ti,bi});});
+  }
+  cands.sort((x,y)=>x.d-y.d);
+  // 5. lanes are already in player order, so only one matching to try
+  const win=scanWindow(cands,P,tol,null);
+  if(!win)return null;
+  const entries=pickRoutes(win,P).map(c=>({...c,xb:trees[c.k][c.ti].xb}));
+  const {parent,passage}=assemble(N,G.edges.length,trees,entries);
+  const {mean,rel}=spread(entries);
+  return{region,parent,passage,doors:[],entries,rel,mean,ok:rel<=tol};
+}
+
+/* passable edges per cell, and which boundary openings are real openings to the outside */
+function prepare(G,p){
   const minPass=0.85*p,nb=G.nodes.map(()=>[]);
   G.edges.forEach((e,id)=>{if(e.len>=minPass){nb[e.a].push([e.b,id]);nb[e.b].push([e.a,id]);}});
   G.boundary.forEach(b=>{
@@ -439,13 +515,61 @@ function makeModel(st){
     for(let i=0;i<G.nodes.length;i++){if(i===b.a)continue;const n=G.nodes[i];if(Math.hypot(n.x-qx,n.y-qy)<0.7*p)return;}
     b.ok=true;
   });
+  return{nb,minPass};
+}
+function cellPolys(layout,cx,cy,Hx,Hy,p,inside,rng){
+  return layout==='hex'?hexPolys(cx,cy,Hx,Hy,p,inside):layout==='tri'?triPolys(cx,cy,Hx,Hy,p,inside)
+    :layout==='organic'?organicPolys(cx,cy,Hx,Hy,p,inside,rng):squarePolys(cx,cy,Hx,Hy,p,inside);
+}
+
+function makeModel(st){return st.race==='lanes'?makeLaneModel(st):makeCenterModel(st);}
+
+function makeCenterModel(st){
+  const S=st.size*25.4,cx=S/2,cy=S/2,H=S/2-st.margin,c=st.corridor,w=st.wall,p=c+w,goalR=st.goal*p;
+  if(!(c>0&&w>0&&S>0))throw new Error('Enter a corridor width, wall line and poster size.');
+  if(H<7*p)throw new Error('The corridors are too wide for this poster. Make the corridor or margin smaller, or the poster bigger.');
+  const rng=mulberry(st.seed),shape=st.layout==='rings'?'circle':st.shape,inside=shapeTest(shape,cx,cy,H);
+  const G=st.layout==='rings'?ringLayout(cx,cy,H,p,goalR):fromPolys(cellPolys(st.layout,cx,cy,H,H,p,inside,rng),cx,cy,goalR);
+  const {nb,minPass}=prepare(G,p);
   const goalPass=[];G.goalEdges.forEach((g,i)=>{if(g.len>=minPass)goalPass.push(i);});
   if(goalPass.length<st.players)throw new Error('The finish area is too small for this many doors. Make it larger.');
   const o={cx,cy,q:st.branch/100,tol:st.tol/100,P:st.players};
   let B=null;
   for(let t=0;t<ATTEMPTS;t++){const r=attempt(G,nb,goalPass,o,rng);if(r&&(!B||better(r,B)))B=r;}
   if(!B)throw new Error('Couldn’t place every start on this layout. Try a new maze, a smaller finish area, or a different outline.');
-  return{S,cx,cy,p,c,w,G,B,st};
+  return{S,W:S,H:S,cx,cy,p,c,w,G,B,st,lanes:false};
+}
+
+/* side by side: starts along one short end, each player's own finish on the opposite end.
+   Landscape posters run left to right (player 1 at the top); portrait posters run top to bottom (player 1 on the left). */
+function makeLaneModel(st){
+  const W=st.width*25.4,H=st.height*25.4,c=st.corridor,w=st.wall,p=c+w,P=st.players;
+  if(!(c>0&&w>0&&W>0&&H>0))throw new Error('Enter a corridor width, wall line and poster size.');
+  if(st.layout==='rings')throw new Error('Rings only work for race-to-the-center mazes. Pick another cell shape.');
+  const cx=W/2,cy=H/2,Hx=W/2-st.margin,Hy=H/2-st.margin,across=W>=H;
+  if(Math.min(Hx,Hy)<3*p||Math.max(Hx,Hy)<7*p)throw new Error('The corridors are too wide for this poster. Make the corridor or margin smaller, or the poster bigger.');
+  const rng=mulberry(st.seed),inside=shapeTest('square',cx,cy,Hx,Hy);
+  const G=fromPolys(cellPolys(st.layout,cx,cy,Hx,Hy,p,inside,rng),cx,cy,0);
+  const {nb}=prepare(G,p);
+  // u runs from start to finish, v across the lanes
+  const U=(x,y)=>across?x:y,V=(x,y)=>across?y:x,nu=b=>across?b.nx:b.ny;
+  let uLo=Infinity,uHi=-Infinity,vLo=Infinity,vHi=-Infinity;
+  G.boundary.forEach(b=>{const u=U(b.mx,b.my);if(nu(b)<-0.7)uLo=Math.min(uLo,u);if(nu(b)>0.7)uHi=Math.max(uHi,u);});
+  G.nodes.forEach(n=>{const v=V(n.x,n.y);vLo=Math.min(vLo,v);vHi=Math.max(vHi,v);});
+  vLo-=p/2;vHi+=p/2;
+  const L=(vHi-vLo)/P;
+  if(L<2.5*p)throw new Error(`The lanes are too narrow for ${P} players. Make the poster ${across?'taller':'wider'}, the corridor narrower, or use fewer players.`);
+  const tn=G.nodes.map(n=>(V(n.x,n.y)-vLo)/L),starts=[],finishes=[];
+  G.boundary.forEach((b,bi)=>{
+    b.t=(V(b.mx,b.my)-vLo)/L;if(!b.ok)return;const u=U(b.mx,b.my);
+    if(nu(b)<-0.7&&u<uLo+1.2*p)starts.push(bi);else if(nu(b)>0.7&&u>uHi-1.2*p)finishes.push(bi);
+  });
+  // overlap between neighbouring lanes, leaving each lane a private core at least 2 pitches wide
+  const o={P,q:st.branch/100,tol:st.tol/100,tn,starts,finishes,ov:Math.min(0.3,(L-2*p)/(2*L)),win:0.5-0.9*p/L};
+  let B=null;
+  for(let t=0;t<ATTEMPTS;t++){const r=laneAttempt(G,nb,o,rng);if(r&&(!B||better(r,B)))B=r;}
+  if(!B)throw new Error('Couldn’t place every start and finish on this layout. Try a new maze or a different cell shape.');
+  return{S:Math.max(W,H),W,H,cx,cy,p,c,w,G,B,st,lanes:true,across};
 }
 
 /* ---------- drawing to a neutral display list ---------- */
@@ -470,16 +594,17 @@ function chains(adj){
   }
   return out;
 }
-function starItem(cx,cy,R,w){const pts=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?R*0.45:R;pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a)]);}
-  return{kind:'poly',pts,fill:'#F4B400',stroke:'#000000',width:Math.max(0.8,w*0.6)};}
+function starItem(cx,cy,R,w,fill='#F4B400'){const pts=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?R*0.45:R;pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a)]);}
+  return{kind:'poly',pts,fill,stroke:'#000000',width:Math.max(0.8,w*0.6)};}
 
 function draw(M,answer){
-  const {G,B,cx,cy,p,c,w}=M,items=[];
+  const {G,B,cx,cy,p,c,w,lanes}=M,items=[];
   const doorSet=new Set(B.doors),entrySet=new Set(B.entries.map(e=>e.bi));
-  const minGoalD=Math.min(...G.goalEdges.map(g=>{const n=G.nodes[g.a];return Math.hypot(n.x-cx,n.y-cy);}));
+  if(lanes)B.entries.forEach(e=>entrySet.add(e.xb));       // side by side: each finish is an opening too
+  const minGoalD=lanes?0:Math.min(...G.goalEdges.map(g=>{const n=G.nodes[g.a];return Math.hypot(n.x-cx,n.y-cy);}));
   const outPt=b=>[b.mx+b.nx*0.6*p,b.my+b.ny*0.6*p];
   const solution=()=>B.entries.map((e,k)=>{const b=G.boundary[e.bi],P=[outPt(b)];let x=b.a;
-    while(x>=0){const n=G.nodes[x];P.push([n.x,n.y]);x=B.parent[x];}P.push([cx,cy]);
+    while(x>=0){const n=G.nodes[x];P.push([n.x,n.y]);x=B.parent[x];}P.push(lanes?outPt(G.boundary[e.xb]):[cx,cy]);
     return{kind:'path',segs:smooth(P),stroke:COLORS[k],width:Math.max(2,p*0.3)};});
   let starR;
   if(M.st.style==='walls'){
@@ -493,22 +618,28 @@ function draw(M,answer){
   }else{
     const pos=G.nodes.map(n=>[n.x,n.y]),adj=G.nodes.map(()=>[]);
     for(let i=0;i<G.nodes.length;i++){const pp=B.parent[i];if(pp>=0){adj[i].push(pp);adj[pp].push(i);}}
-    const gi=pos.length;pos.push([cx,cy]);adj.push([]);
-    B.doors.forEach(d=>{const a=G.goalEdges[d].a;adj[a].push(gi);adj[gi].push(a);});
-    B.entries.forEach(e=>{const b=G.boundary[e.bi],id=pos.length;pos.push(outPt(b));adj.push([b.a]);adj[b.a].push(id);});
+    const stub=bi=>{const b=G.boundary[bi],id=pos.length;pos.push(outPt(b));adj.push([b.a]);adj[b.a].push(id);};
+    if(!lanes){const gi=pos.length;pos.push([cx,cy]);adj.push([]);
+      B.doors.forEach(d=>{const a=G.goalEdges[d].a;adj[a].push(gi);adj[gi].push(a);});}
+    B.entries.forEach(e=>stub(e.bi));
+    if(lanes)B.entries.forEach(e=>stub(e.xb));
     const segs=[];chains(adj).forEach(ch=>segs.push(...smooth(ch.map(i=>pos[i]))));
     const rg=Math.max(p*0.5,minGoalD-c/2-w);
     items.push({kind:'path',segs,stroke:'#000000',width:c+2*w});
-    items.push({kind:'circle',cx,cy,r:rg+w,fill:'#000000'});
+    if(!lanes)items.push({kind:'circle',cx,cy,r:rg+w,fill:'#000000'});
     items.push({kind:'path',segs,stroke:'#FFFFFF',width:c});
-    items.push({kind:'circle',cx,cy,r:rg,fill:'#FFFFFF'});
+    if(!lanes)items.push({kind:'circle',cx,cy,r:rg,fill:'#FFFFFF'});
     if(answer)items.push(...solution());
     starR=rg*0.72;
   }
-  items.push(starItem(cx,cy,starR,w));
+  if(!lanes)items.push(starItem(cx,cy,starR,w));
   B.entries.forEach((e,k)=>{const b=G.boundary[e.bi],x=b.mx+b.nx*1.35*p,y=b.my+b.ny*1.35*p;
     items.push({kind:'circle',cx:x,cy:y,r:0.72*p,fill:COLORS[k]});
     items.push({kind:'text',x,y,size:p*0.95,text:String(k+1),fill:'#FFFFFF'});});
+  // side by side: each player's own finish is a star in their colour with their number
+  if(lanes)B.entries.forEach((e,k)=>{const b=G.boundary[e.xb],x=b.mx+b.nx*1.3*p,y=b.my+b.ny*1.3*p;
+    items.push(starItem(x,y,0.95*p,w,COLORS[k]));
+    items.push({kind:'text',x,y:y+0.05*p,size:p*0.64,text:String(k+1),fill:'#FFFFFF'});});
   return items;
 }
 
@@ -524,7 +655,7 @@ function segsToD(segs){
   }
   return d;
 }
-function toSVG(items,S,preview){
+function toSVG(items,W,H,preview){
   let body='';
   for(const it of items){
     if(it.kind==='path')body+=`<path d="${segsToD(it.segs)}" fill="none" stroke="${it.stroke}" stroke-width="${fx(it.width)}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -532,13 +663,13 @@ function toSVG(items,S,preview){
     else if(it.kind==='poly')body+=`<polygon points="${it.pts.map(q=>fx(q[0])+','+fx(q[1])).join(' ')}" fill="${it.fill}" stroke="${it.stroke}" stroke-width="${fx(it.width)}" stroke-linejoin="round"/>`;
     else if(it.kind==='text')body+=`<text x="${fx(it.x)}" y="${fx(it.y+it.size*0.35)}" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="${fx(it.size)}" text-anchor="middle" fill="${it.fill}">${it.text}</text>`;
   }
-  const wh=preview?'width="100%" height="100%"':`width="${fx(S)}mm" height="${fx(S)}mm"`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" ${wh} viewBox="0 0 ${fx(S)} ${fx(S)}" role="img" aria-label="Maze preview"><rect width="${fx(S)}" height="${fx(S)}" fill="#FFFFFF"/>${body}</svg>`;
+  const wh=preview?'width="100%" height="100%"':`width="${fx(W)}mm" height="${fx(H)}mm"`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" ${wh} viewBox="0 0 ${fx(W)} ${fx(H)}" role="img" aria-label="Maze preview"><rect width="${fx(W)}" height="${fx(H)}" fill="#FFFFFF"/>${body}</svg>`;
 }
 
 /* ---------- PDF output (hand-built, vector, exact page size) ---------- */
-function toPDF(items,S){
-  const k=72/25.4,W=S*k,f=n=>String(+n.toFixed(3));
+function toPDF(items,Wmm,Hmm){
+  const k=72/25.4,f=n=>String(+n.toFixed(3));
   const rgb=h=>{const n=parseInt(h.slice(1),16);return[(n>>16)&255,(n>>8)&255,n&255].map(v=>f(v/255)).join(' ');};
   const arcOps=(cx,cy,r,a0,a1)=>{let o='';const n=Math.max(1,Math.ceil(Math.abs(a1-a0)/(Math.PI/2)));
     for(let i=0;i<n;i++){const t0=a0+(a1-a0)*i/n,t1=a0+(a1-a0)*(i+1)/n,al=4/3*Math.tan((t1-t0)/4);
@@ -554,7 +685,7 @@ function toPDF(items,S){
         o+=`${f(cur[0]+2/3*(qx-cur[0]))} ${f(cur[1]+2/3*(qy-cur[1]))} ${f(ex+2/3*(qx-ex))} ${f(ey+2/3*(qy-ey))} ${f(ex)} ${f(ey)} c\n`;cur=[ex,ey];}
       else if(s[0]==='A'){const [,cx,cy,r,a0,a1]=s;o+=arcOps(cx,cy,r,a0,a1);cur=[cx+r*Math.cos(a1),cy+r*Math.sin(a1)];}
     }return o;};
-  let c=`q ${f(k)} 0 0 ${f(-k)} 0 ${f(W)} cm 1 J 1 j\n1 1 1 rg 0 0 ${f(S)} ${f(S)} re f\n`;
+  let c=`q ${f(k)} 0 0 ${f(-k)} 0 ${f(Hmm*k)} cm 1 J 1 j\n1 1 1 rg 0 0 ${f(Wmm)} ${f(Hmm)} re f\n`;
   for(const it of items){
     if(it.kind==='path')c+=`${rgb(it.stroke)} RG ${f(it.width)} w\n${pathOps(it.segs)}S\n`;
     else if(it.kind==='circle')c+=`${rgb(it.fill)} rg\n${f(it.cx+it.r)} ${f(it.cy)} m\n${arcOps(it.cx,it.cy,it.r,0,2*Math.PI)}h f\n`;
@@ -565,7 +696,7 @@ function toPDF(items,S){
   }
   c+='Q\n';
   const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(W)} ${f(W)}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(Wmm*k)} ${f(Hmm*k)}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
     `<< /Length ${c.length} >>\nstream\n${c}endstream`,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'];
   let out='%PDF-1.4\n';const offs=[];
   objs.forEach((o,i)=>{offs.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`;});
@@ -584,25 +715,39 @@ let model=null,timer=null,dl=null,dlChecked=!window.claude;
 
 function readState(){
   const n=(name,def)=>{const v=parseFloat(form[name].value);return Number.isFinite(v)?v:def;};
-  return{layout:form.layout.value,style:form.style.value,shape:form.shape.value,
-    corridor:n('corridor',15),wall:n('wall',2),size:n('size',24),margin:n('margin',40),
+  return{race:form.race.value,layout:form.layout.value,style:form.style.value,shape:form.shape.value,
+    corridor:n('corridor',15),wall:n('wall',2),size:n('size',24),width:n('width',36),height:n('height',24),margin:n('margin',40),
     branch:n('branch',10),players:Math.min(8,Math.max(1,Math.round(n('players',4)))),goal:n('goal',2.4),tol:n('tol',2),seed:Math.max(1,Math.round(n('seed',1)))};
 }
+const LEDE={center:'Players start around the edge at the same time. Each has a separate route to the star, and the routes are close to the same length.',
+  lanes:'Players start side by side at one end at the same time. Each has a separate route to their own numbered star at the far end, and the routes are close to the same length.'};
 function regenerate(){
-  const st=readState();
+  const ringsOpt=document.getElementById('ringsOpt');
+  // side by side races run on rectangles, so rings (always circular) don't apply
+  if(form.race.value==='lanes'&&form.layout.value==='rings')form.querySelector('input[name=layout][value=square]').checked=true;
+  const st=readState(),lanes=st.race==='lanes';
+  ringsOpt.disabled=lanes;
+  document.getElementById('lede').textContent=LEDE[st.race];
+  document.getElementById('shapeSet').hidden=lanes;
   document.getElementById('shapeSet').disabled=st.layout==='rings';
+  document.getElementById('goalField').hidden=lanes;
+  document.getElementById('sizeField').hidden=lanes;
+  document.getElementById('widthField').hidden=!lanes;
+  document.getElementById('heightField').hidden=!lanes;
+  document.getElementById('dirNote').textContent=st.width>=st.height?'Start on the left, finish on the right':'Start at the top, finish at the bottom';
+  paper.style.setProperty('--ar',lanes&&st.width>0&&st.height>0?st.width/st.height:1);
   try{model=makeModel(st);}
   catch(e){model=null;paper.innerHTML=`<div class="err">${e.message}</div>`;race.innerHTML='';summary.textContent='';btns.forEach(b=>b.disabled=true);return;}
   btns.forEach(b=>b.disabled=false);updateDlUI();paint();
 }
 function paint(){
   if(!model)return;
-  paper.innerHTML=toSVG(draw(model,answerBox.checked),model.S,true);
+  paper.innerHTML=toSVG(draw(model,answerBox.checked),model.W,model.H,true);
   const {B,G}=model,N=G.nodes.length,deg=new Uint16Array(N);let rooms=0,dead=0;
   for(let i=0;i<N;i++){if(B.region[i]>=0)rooms++;const pp=B.parent[i];if(pp>=0){deg[i]++;deg[pp]++;}}
-  B.doors.forEach(gi=>deg[G.goalEdges[gi].a]++);B.entries.forEach(e=>deg[G.boundary[e.bi].a]++);
+  B.doors.forEach(gi=>deg[G.goalEdges[gi].a]++);B.entries.forEach(e=>{deg[G.boundary[e.bi].a]++;if(model.lanes)deg[G.boundary[e.xb].a]++;});
   for(let i=0;i<N;i++)if(B.region[i]>=0&&deg[i]===1)dead++;
-  race.innerHTML=B.entries.map((e,k)=>`<li><span class="badge" style="background:${COLORS[k]}">${k+1}</span><span><strong>${(e.d/1000).toFixed(2)} m</strong><span class="t">route to the star</span></span></li>`).join('');
+  race.innerHTML=B.entries.map((e,k)=>`<li><span class="badge" style="background:${COLORS[k]}">${k+1}</span><span><strong>${(e.d/1000).toFixed(2)} m</strong><span class="t">${model.lanes?'route to their finish':'route to the star'}</span></span></li>`).join('');
   summary.innerHTML=(B.entries.length>1?`Longest and shortest routes differ by ${(B.rel*100).toFixed(1)}%. `:'')+`${rooms.toLocaleString()} rooms, ${dead.toLocaleString()} dead ends.`
     +(B.ok?'':` <span class="miss">This one missed your fairness target. Try New maze, or loosen the target.</span>`);
 }
@@ -631,10 +776,12 @@ async function save(filename,data){
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);statusEl.textContent=`Saved ${filename}`;
   }
 }
-const baseName=()=>`race-maze-${model.st.players}p-${model.st.layout}-${model.st.style}-${model.st.seed}`;
-btns[0].addEventListener('click',()=>model&&save(baseName()+'.pdf',toPDF(draw(model,false),model.S)));
-btns[1].addEventListener('click',()=>model&&save(baseName()+'-answer-key.pdf',toPDF(draw(model,true),model.S)));
-btns[2].addEventListener('click',()=>model&&save(baseName()+(answerBox.checked?'-answer-key':'')+'.svg',toSVG(draw(model,answerBox.checked),model.S,false)));
+const baseName=()=>{const st=model.st;return st.race==='lanes'
+  ?`side-race-${st.players}p-${st.layout}-${st.style}-${st.width}x${st.height}in-${st.seed}`
+  :`race-maze-${st.players}p-${st.layout}-${st.style}-${st.seed}`;};
+btns[0].addEventListener('click',()=>model&&save(baseName()+'.pdf',toPDF(draw(model,false),model.W,model.H)));
+btns[1].addEventListener('click',()=>model&&save(baseName()+'-answer-key.pdf',toPDF(draw(model,true),model.W,model.H)));
+btns[2].addEventListener('click',()=>model&&save(baseName()+(answerBox.checked?'-answer-key':'')+'.svg',toSVG(draw(model,answerBox.checked),model.W,model.H,false)));
 
 regenerate();
 </script>

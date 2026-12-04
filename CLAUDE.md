@@ -1,10 +1,14 @@
 # Race Maze Maker: project notes for Claude Code
 
 ## What this is
-A single-page web tool that generates **multiplayer race-to-the-center mazes** for printing as
-large posters (default 24 x 24 in). 1 to 8 players start at the same time from evenly spaced
-openings around the edge. Each player has their own route to a star in the center, and all
-routes are close to the same length. Whoever reaches the center first wins.
+A single-page web tool that generates **multiplayer race mazes** for printing as large posters.
+There are two race types (`st.race`):
+- **`center`** (default 24 x 24 in): 1 to 8 players start at the same time from evenly spaced
+  openings around the edge. Each player has their own route to a star in the center, and all
+  routes are close to the same length. Whoever reaches the center first wins.
+- **`lanes`**, "side by side" (default 36 x 24 in): a rectangular poster. Players start along one
+  short end and each races to their own numbered star on the opposite end. Wide posters run left
+  to right (player 1 at the top); tall posters run top to bottom (player 1 on the left).
 
 The tool was built in a claude.ai chat and handed off here for further development.
 
@@ -16,7 +20,7 @@ than visual cleverness.
   finger or pencil must pass through. Each layout scales its cells so its *narrowest*
   gap equals `corridor`. Pitch is `p = corridor + wall`.
 - **Exports print at exact size.** The PDF MediaBox and the SVG width and height are the poster size in real
-  units. Never scale to fit.
+  units (`M.W` x `M.H` mm). Never scale to fit.
 - **Routes must not share corridors.** Each player's route lives in its own territory.
 - **Routes are near-equal in length**, within the user's fairness target (default 2%).
   Length is measured geometrically (mm along cell centres), not in cell counts.
@@ -34,17 +38,20 @@ than visual cleverness.
 
 ## Architecture (inside index.html)
 The pipeline is: layout → graph → territories → trees → start selection → display list → SVG/PDF.
+`makeModel` dispatches to `makeCenterModel` or `makeLaneModel`; the two share layouts, `prepare`,
+`growTerritories`, `regionTree`, `scanWindow`, `pickRoutes`, `assemble` and the drawing/output code.
 
 1. **Layouts** produce cell polygons:
-   - `squarePolys`, `hexPolys`, `triPolys` and `organicPolys` (Voronoi via d3 with Lloyd relaxation).
-   - Each one is clipped to a square, circle, or hexagon outline by `shapeTest`.
+   - `squarePolys`, `hexPolys`, `triPolys` and `organicPolys` (Voronoi via d3 with Lloyd relaxation),
+     each filling a box of half-width `Hx` and half-height `Hy` (`cellPolys` picks one).
+   - Each one is clipped to a square, circle, or hexagon outline (or, for lanes, a rectangle) by `shapeTest`.
    - Vertices come from **integer lattices** so that shared edges match exactly when hashed.
      Keep that property in any new layout.
    - `ringLayout` (concentric/theta maze) builds the graph directly with arcs. Rings double
      their cell count when cells get wider than about 2p.
 2. **Graph** (`fromPolys`) has this shape:
    - `{nodes:[{x,y}], edges:[{a,b,segs,len}], goalEdges:[{a,segs,len}], boundary:[{a,segs,len,mx,my,nx,ny,ok}]}`
-   - Cells whose centroid is within `goal * p` of the centre merge into the finish area.
+   - Cells whose centroid is within `goal * p` of the centre merge into the finish area (`goalR` 0: none, for lanes).
    - `segs` is the wall geometry, a list of `['M',x,y] | ['L',x,y] | ['Q',cx,cy,x,y] | ['A',cx,cy,r,a0,a1]` in mm.
    - An edge is passable only if `len >= 0.85p`.
    - Boundary openings get a probe check (`ok`) so a mis-hashed interior edge is never chosen as a start.
@@ -61,14 +68,27 @@ The pipeline is: layout → graph → territories → trees → start selection 
      a full permutation search is too slow at 8 players), a sliding window over the candidates
      sorted by distance finds the longest set of routes, one per territory, within the tolerance.
      `better()` ranks results: passing the tolerance first, then longest average route, then smallest spread.
-4. **`draw()`** builds a neutral display list of `path`, `circle`, `poly` and `text` items.
+4. **Side by side (`laneAttempt`)**, run `ATTEMPTS` times by `makeLaneModel`:
+   - Coordinates: `u` runs from the start end to the finish end, `v` across the lanes. Each cell gets
+     `t` = its `v` position in lane widths (lane k is `k..k+1`).
+   - Start/finish openings are OK boundary openings on the start/finish edge facing along `u` (|n_u| > 0.7).
+   - **Territories:** lane k may claim cells with `t` in `k-ov..k+1+ov`, so neighbours interlock in the
+     overlap, but each lane keeps a private core (at least 2 pitches wide) that runs end to end, so every
+     territory always reaches both ends. Growth starts from a finish-edge seed and uses `growTerritories`
+     (smallest grows next), same as the centre race.
+   - **Trees:** `TREES` per territory, each grown from a random finish opening of that territory (`tr.xb`).
+   - **Starts:** start openings of each territory; markers must sit within `win` of their lane's middle so
+     badges and stars never collide. One sliding window (`scanWindow`), since lanes are already in player order.
+   - Entries carry `bi` (start opening) and `xb` (finish opening). Lanes need each lane at least 2.5 pitches wide.
+5. **`draw()`** builds a neutral display list of `path`, `circle`, `poly` and `text` items.
    - **Walls style:** strokes every non-passage edge, every non-door goal edge, and every non-start
      boundary edge.
    - **Tubes style ("curvy"):** takes the tree plus links to the start stubs and the centre, splits it into chains
      between branch points, and smooths each chain with midpoint quadratic curves. Each chain is stroked twice:
      black at `corridor + 2*wall`, then white at `corridor`.
    - The answer key overlays each route in the player's colour.
-5. **Output:**
+   - Lanes: no centre star; each finish is a star in the player's colour with their number.
+6. **Output:**
    - `toSVG` writes the SVG in mm.
    - `toPDF` is a small hand-written PDF writer: vector paths, arcs converted to cubic curves,
      and the standard Helvetica-Bold font for the badge numbers. It has no dependencies.
@@ -82,6 +102,9 @@ Player numbering: player 1 is at the top, and numbers go clockwise. Colours come
     units), and the results sit in a bar along the bottom.
   - **1200 px and up:** the results move to their own right-hand column.
 - Light and dark themes come from CSS variables. The maze preview is always white paper.
+- The preview's aspect ratio comes from the `--ar` CSS variable (width / height), set in `regenerate()`.
+- Side by side hides the Outline and Finish area controls, swaps the square poster size for width and
+  height, and disables Rings.
 - **Downloads:** when the page runs as a published claude.ai artifact, it uses
   `window.claude.use('downloads')`. When opened as a local file it falls back to a Blob link.
   Outside claude.ai only the fallback matters. The `window.claude` branch can be removed if this
