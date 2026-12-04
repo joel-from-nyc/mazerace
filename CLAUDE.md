@@ -143,6 +143,7 @@ Player numbering: player 1 is at the top, and numbers go clockwise. Colours come
 - Run `npm test` after any engine change. Eyeball `npm run samples` output for visual regressions
   (`pdftoppm -r 30 -png out/square-4p.pdf preview` is handy).
 - Paper presets live in the `PAPER` table in exact mm. Never round-trip a preset through inches.
+- `FIT` holds corridor and margin that fit each paper too small for 15/40 (wall 2). Regenerate it with the engine in Node when the engine changes (largest corridor in 0.5 mm steps that builds at 4 players, both races and orientations); the smoke test checks it.
 
 ## Version and shipping
 - Version is in `VERSION`: four segments, started at 0.0.0.1. Bump the last segment by one per shipped unit of work.

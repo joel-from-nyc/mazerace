@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const m = html.match(/<script>\r?\n([\s\S]*?)\/\* ---------- UI/);
 if (!m) { console.error('Could not find the engine code. Is the "/* ---------- UI" marker still in index.html?'); process.exit(1); }
-const { makeModel, draw, toSVG, toPDF, PAPER_BY_KEY } = new Function(m[1] + '\nreturn {makeModel,draw,toSVG,toPDF,PAPER_BY_KEY};')();
+const { makeModel, draw, toSVG, toPDF, PAPER_BY_KEY, FIT, fitPlan } = new Function(m[1] + '\nreturn {makeModel,draw,toSVG,toPDF,PAPER_BY_KEY,FIT,fitPlan};')();
 
 const base = { race: 'center', layout: 'square', style: 'walls', shape: 'square', corridor: 15, wall: 2, size: 24,
   width: 36, height: 24, margin: 40, branch: 10, goal: 2.4, tol: 2, seed: 7, players: 4 };
@@ -78,6 +78,24 @@ try {
   checkRoutes(M);
   console.log(`ok   center A2 portrait -> MediaBox ${mb[1]} x ${mb[2]} pt`);
 } catch (e) { failures++; console.log(`FAIL center A2 portrait: ${e.message}`); }
+
+// every FIT entry must build on its paper at 4 players, in both race types and both orientations;
+// and fitPlan on a paper with a failing 15/40 returns the table values unchanged
+try {
+  for (const [key, f] of Object.entries(FIT)) {
+    const it = PAPER_BY_KEY[key];
+    for (const race of ['center', 'lanes'])
+      for (const [pageW, pageH] of [[it.w, it.h], [it.h, it.w]]) {
+        const st = { ...base, race, paper: key, pageW, pageH, corridor: f.corridor, margin: f.margin };
+        try { makeModel(st); } catch (e) { throw new Error(`${key} ${race} ${pageW}x${pageH}: ${e.message}`); }
+      }
+    const tooBig = { ...base, paper: key, pageW: it.w, pageH: it.h };
+    let failed = false; try { makeModel(tooBig); } catch (e) { failed = !!e.tooSmall; }
+    const plan = fitPlan(tooBig);
+    if (!failed || !plan || !plan.ok || plan.corridor !== f.corridor || plan.margin !== f.margin) throw new Error(`${key}: fitPlan ${JSON.stringify(plan)}`);
+  }
+  console.log(`ok   FIT entries build on their paper (${Object.keys(FIT).join(', ')})`);
+} catch (e) { failures++; console.log(`FAIL FIT: ${e.message}`); }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll passed');
 process.exit(failures ? 1 : 0);
