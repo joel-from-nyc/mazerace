@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Race-to-the-center maze maker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+:root{
+  --bg:#E4EAEC;--panel:#F6F8F8;--ink:#1B2731;--muted:#55636D;--line:#C5D0D4;
+  --accent:#0E6B5C;--accent-ink:#FFFFFF;--warn:#9A4A00;
+  color-scheme:light;box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#141A1E;--panel:#1C2429;--ink:#E3EAED;--muted:#9AA8AF;--line:#33424A;
+    --accent:#5CC2AE;--accent-ink:#0A1A16;--warn:#F0A55A;color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#141A1E;--panel:#1C2429;--ink:#E3EAED;--muted:#9AA8AF;--line:#33424A;
+  --accent:#5CC2AE;--accent-ink:#0A1A16;--warn:#F0A55A;color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-size:16px;line-height:1.5}
+.app{display:grid;grid-template-columns:1fr}
+.panel{background:var(--panel);border-right:1px solid var(--line);padding:28px 24px 40px}
+h1{font-size:1.6rem;line-height:1.15;margin:0 0 8px;letter-spacing:-.01em}
+.lede{margin:0 0 24px;color:var(--muted);max-width:34ch}
+fieldset{border:0;padding:0;margin:0 0 20px;min-width:0}
+legend,.field label{font-weight:700;margin-bottom:8px;display:block;padding:0}
+fieldset:disabled legend{color:var(--muted)}
+.choices{display:flex;flex-wrap:wrap;gap:6px}
+.choices label{position:relative;display:inline-block}
+.choices input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.choices span{display:inline-block;padding:6px 13px;border:1.5px solid var(--line);border-radius:999px;cursor:pointer;user-select:none}
+.choices input:checked+span{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.choices input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.choices input:disabled+span{opacity:.45;cursor:not-allowed}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px 14px;margin-bottom:20px}
+.field{display:flex;flex-direction:column;min-width:0}
+.field label{margin-bottom:4px;font-size:.95rem}
+.field small{color:var(--muted);font-size:.85rem;line-height:1.35;margin-top:3px}
+input[type=number],select{font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:6px 9px;width:100%}
+input[type=range]{width:100%;accent-color:var(--accent)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.slider{margin-bottom:20px}
+.slider .ends{display:flex;justify-content:space-between;color:var(--muted);font-size:.85rem}
+.seedrow{display:flex;gap:8px;align-items:end}
+.seedrow .field{flex:1}
+button{font:inherit;font-weight:700;border-radius:10px;padding:9px 16px;cursor:pointer;border:1.5px solid var(--ink);background:transparent;color:var(--ink)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.stage{padding:20px 16px;min-width:0;display:grid;place-items:center}
+.paper{width:100%;aspect-ratio:1/1;background:#FFFFFF;border-radius:2px;
+  box-shadow:0 1px 0 rgba(0,0,0,.06),0 18px 40px -18px rgba(15,35,45,.45);position:relative}
+.paper svg{display:block;width:100%;height:100%}
+.paper .err{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#7A3300;font-weight:700}
+.under{display:flex;flex-direction:column;gap:14px;padding:4px 16px 28px;min-width:0}
+.race{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.race li{display:flex;align-items:center;gap:9px;min-width:0}
+.badge{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700}
+.race strong{display:block;font-size:1.1rem;line-height:1.1}
+.race span.t{color:var(--muted);font-size:.85rem;line-height:1.2}
+.summary{margin:0;color:var(--muted)}
+.summary .miss{color:var(--warn);font-weight:700}
+.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.toggle{display:flex;align-items:center;gap:8px;margin-right:auto;font-weight:700;cursor:pointer}
+.toggle input{width:20px;height:20px;accent-color:var(--accent)}
+.status{min-height:1.5em;color:var(--muted);font-size:.9rem;margin:0}
+.note{color:var(--muted);font-size:.9rem;margin:0}
+/* phones: maze, then results, then settings, all in one scroll */
+@media (max-width:820px){
+  .panel{border-right:0;border-top:1px solid var(--line)}
+  .stage{order:-2}
+  .under{order:-1}
+  .race{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* tablets and laptops: settings scroll on the left, maze fills the middle, results along the bottom */
+@media (min-width:821px){
+  html,body{height:100%}
+  .app{height:100%;grid-template-columns:minmax(300px,340px) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+  .panel{grid-row:1 / 3;overflow-y:auto;overscroll-behavior:contain}
+  .stage{container-type:size;min-height:0;padding:24px}
+  .paper{width:min(100cqw,100cqh);height:min(100cqw,100cqh)}
+  .under{grid-column:2;background:var(--panel);border-top:1px solid var(--line);padding:14px 24px 16px}
+}
+/* wide screens: results move to their own column on the right */
+@media (min-width:1200px){
+  .app{grid-template-columns:minmax(300px,340px) minmax(0,1fr) 290px;grid-template-rows:minmax(0,1fr)}
+  .panel{grid-row:auto}
+  .under{grid-column:3;border-top:0;border-left:1px solid var(--line);overflow-y:auto;overscroll-behavior:contain;padding:28px 22px}
+  .race{grid-template-columns:1fr;gap:12px}
+  .actions{flex-direction:column;align-items:stretch}
+  .toggle{margin-right:0;margin-bottom:4px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main class="app">
+<aside class="panel">
+  <h1>Race-to-the-center mazes</h1>
+  <p class="lede">Players start around the edge at the same time. Each has a separate route to the star, and the routes are close to the same length.</p>
+  <form id="f" autocomplete="off">
+    <fieldset>
+      <legend>Players</legend>
+      <div class="choices">
+        <label><input type="radio" name="players" value="1"><span>1</span></label>
+        <label><input type="radio" name="players" value="2"><span>2</span></label>
+        <label><input type="radio" name="players" value="3"><span>3</span></label>
+        <label><input type="radio" name="players" value="4" checked><span>4</span></label>
+        <label><input type="radio" name="players" value="5"><span>5</span></label>
+        <label><input type="radio" name="players" value="6"><span>6</span></label>
+        <label><input type="radio" name="players" value="7"><span>7</span></label>
+        <label><input type="radio" name="players" value="8"><span>8</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Cell shape</legend>
+      <div class="choices">
+        <label><input type="radio" name="layout" value="square" checked><span>Square</span></label>
+        <label><input type="radio" name="layout" value="hex"><span>Hexagon</span></label>
+        <label><input type="radio" name="layout" value="tri"><span>Triangle</span></label>
+        <label><input type="radio" name="layout" value="rings"><span>Rings</span></label>
+        <label><input type="radio" name="layout" value="organic"><span>Organic</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Drawing style</legend>
+      <div class="choices">
+        <label><input type="radio" name="style" value="walls" checked><span>Straight walls</span></label>
+        <label><input type="radio" name="style" value="tubes"><span>Curvy tubes</span></label>
+      </div>
+    </fieldset>
+    <fieldset id="shapeSet">
+      <legend>Outline</legend>
+      <div class="choices">
+        <label><input type="radio" name="shape" value="square" checked><span>Square</span></label>
+        <label><input type="radio" name="shape" value="circle"><span>Circle</span></label>
+        <label><input type="radio" name="shape" value="hexagon"><span>Hexagon</span></label>
+      </div>
+    </fieldset>
+
+    <div class="slider">
+      <label for="branch" style="font-weight:700;display:block">Path character</label>
+      <input type="range" id="branch" name="branch" min="0" max="100" value="10">
+      <div class="ends"><span>Long winding routes</span><span>Many short dead ends</span></div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label for="corridor">Corridor (mm)</label>
+        <input type="number" id="corridor" name="corridor" min="5" max="60" step="0.5" value="15">
+      </div>
+      <div class="field">
+        <label for="wall">Wall line (mm)</label>
+        <input type="number" id="wall" name="wall" min="0.5" max="8" step="0.5" value="2">
+      </div>
+      <div class="field">
+        <label for="size">Poster (in)</label>
+        <input type="number" id="size" name="size" min="8" max="72" step="1" value="24">
+        <small>Square, this many inches per side</small>
+      </div>
+      <div class="field">
+        <label for="margin">Margin (mm)</label>
+        <input type="number" id="margin" name="margin" min="15" max="120" step="1" value="40">
+        <small>Leaves room for the start badges</small>
+      </div>
+      <div class="field">
+        <label for="tol">Fairness (%)</label>
+        <input type="number" id="tol" name="tol" min="0.5" max="20" step="0.5" value="2">
+        <small>Allowed gap between longest and shortest route</small>
+      </div>
+    </div>
+
+    <div class="slider">
+      <label for="goal" style="font-weight:700;display:block">Finish area size</label>
+      <input type="range" id="goal" name="goal" min="1.5" max="4.5" step="0.1" value="2.4">
+      <div class="ends"><span>Small</span><span>Large</span></div>
+    </div>
+
+    <div class="seedrow">
+      <div class="field">
+        <label for="seed">Maze number</label>
+        <input type="number" id="seed" name="seed" min="1" max="999999" step="1" value="1">
+      </div>
+      <button type="button" class="primary" id="newBtn">New maze</button>
+    </div>
+    <p class="note" style="margin-top:10px">The same maze number and settings always rebuild the same maze, so you can reprint one later.</p>
+  </form>
+</aside>
+
+<section class="stage" aria-label="Poster preview">
+  <div class="paper" id="paper"></div>
+</section>
+<aside class="under" aria-label="Results and downloads">
+    <ol class="race" id="race" aria-label="Route length for each player"></ol>
+    <p class="summary" id="summary"></p>
+    <div class="actions">
+      <label class="toggle"><input type="checkbox" id="answer"> Show answer key</label>
+      <button type="button" id="pdfBtn">Download PDF</button>
+      <button type="button" id="keyBtn">Answer key PDF</button>
+      <button type="button" id="svgBtn">Download SVG</button>
+    </div>
+    <p class="status" id="status" role="status"></p>
+    <p class="note">Print at actual size (100%), not “fit to page”. The PDF page is exactly the poster size.</p>
+</aside>
+</main>
+
+<script>
+/* ---------- constants ---------- */
+const COLORS=['#D62839','#1C6DD0','#1E9A57','#E07A00','#7B3FBF','#0E8C8C','#D6338A','#8A5A2B'];
+// start directions: player 1 at the top, then clockwise, evenly spaced
+const startAngles=P=>Array.from({length:P},(_,k)=>-Math.PI/2+k*2*Math.PI/P);
+// how far either side of its direction a start may sit
+const sectorFor=P=>Math.min(35*Math.PI/180,0.4*2*Math.PI/P);
+const ATTEMPTS=25;
+
+function mulberry(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};}
+function angDiff(a,b){let d=Math.abs(a-b)%(2*Math.PI);return d>Math.PI?2*Math.PI-d:d;}
+function centroid(P){let A=0,x=0,y=0;for(let i=0;i<P.length;i++){const [x0,y0]=P[i],[x1,y1]=P[(i+1)%P.length];const c=x0*y1-x1*y0;A+=c;x+=(x0+x1)*c;y+=(y0+y1)*c;}
+  A/=2;if(Math.abs(A)<1e-9)return{x:P.reduce((s,q)=>s+q[0],0)/P.length,y:P.reduce((s,q)=>s+q[1],0)/P.length};return{x:x/(6*A),y:y/(6*A)};}
+
+function shapeTest(shape,cx,cy,H){
+  const e=0.01,k=Math.sqrt(3)/2;
+  if(shape==='circle')return(x,y)=>Math.hypot(x-cx,y-cy)<=H+e;
+  if(shape==='hexagon')return(x,y)=>{const dx=Math.abs(x-cx),dy=Math.abs(y-cy);return dy<=k*H+e&&k*dx+0.5*dy<=k*H+e;};
+  return(x,y)=>Math.abs(x-cx)<=H+e&&Math.abs(y-cy)<=H+e;
+}
+
+/* ---------- cell layouts (all vertices come from integer lattices so shared edges match exactly) ---------- */
+function squarePolys(cx,cy,H,p,inside){
+  const n=Math.floor(2*H/p),x0=cx-n*p/2,y0=cy-n*p/2,out=[];
+  const X=i=>x0+i*p,Y=j=>y0+j*p;
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const P=[[X(i),Y(j)],[X(i+1),Y(j)],[X(i+1),Y(j+1)],[X(i),Y(j+1)]];
+    if(P.every(v=>inside(v[0],v[1])))out.push(P);
+  }
+  return out;
+}
+function hexPolys(cx,cy,H,p,inside){
+  const R=p,hx=Math.sqrt(3)*R/2,hy=R/2;                  // edge length = corridor pitch
+  const J=Math.ceil(H/(1.5*R))+1,I=Math.ceil(H/(Math.sqrt(3)*R))+1,out=[];
+  const pt=(u,v)=>[cx+u*hx,cy+v*hy];
+  for(let j=-J;j<=J;j++)for(let i=-I;i<=I;i++){
+    const v=3*j,u=2*i+(Math.abs(j)%2);
+    const P=[pt(u,v-2),pt(u+1,v-1),pt(u+1,v+1),pt(u,v+2),pt(u-1,v+1),pt(u-1,v-1)];
+    if(P.every(q=>inside(q[0],q[1])))out.push(P);
+  }
+  return out;
+}
+function triPolys(cx,cy,H,p,inside){
+  const a=p*Math.sqrt(3),h=a*Math.sqrt(3)/2;            // incircle diameter = pitch
+  const pt=(m,r)=>[cx+m*a/2,cy+(r-0.5)*h];
+  const Rr=Math.ceil(H/h)+1,M=Math.ceil(2*H/a)+2,out=[];
+  for(let r=-Rr;r<=Rr;r++)for(let k=-M;k<=M;k++){
+    const up=(((k+r)%2)+2)%2===0;
+    const P=up?[pt(k,r),pt(k+1,r+1),pt(k-1,r+1)]:[pt(k-1,r),pt(k+1,r),pt(k,r+1)];
+    if(P.every(q=>inside(q[0],q[1])))out.push(P);
+  }
+  return out;
+}
+function organicPolys(cx,cy,H,p,inside,rng){
+  if(!window.d3)throw new Error('The organic layout needs a library that didn’t load. Check your connection and reload.');
+  const d=1.8*p,dy=d*Math.sqrt(3)/2,pts=[];let row=0;
+  for(let y=cy-H+d/2;y<=cy+H;y+=dy,row++)for(let x=cx-H+d/2+(row%2?d/2:0);x<=cx+H;x+=d){
+    const jx=x+(rng()-.5)*d*.6,jy=y+(rng()-.5)*d*.6;if(inside(jx,jy))pts.push([jx,jy]);}
+  const bounds=[cx-H,cy-H,cx+H,cy+H];
+  for(let it=0;it<3;it++){const vor=d3.Delaunay.from(pts).voronoi(bounds);
+    for(let i=0;i<pts.length;i++){const poly=vor.cellPolygon(i);if(!poly)continue;const c=d3.polygonCentroid(poly);if(inside(c[0],c[1]))pts[i]=c;}}
+  const vor=d3.Delaunay.from(pts).voronoi(bounds),out=[];
+  for(let i=0;i<pts.length;i++){let poly=vor.cellPolygon(i);if(!poly)continue;poly=poly.slice(0,-1);if(poly.every(q=>inside(q[0],q[1])))out.push(poly);}
+  return out;
+}
+
+/* polygons -> graph with a merged finish area at the center */
+function fromPolys(polys,cx,cy,goalR){
+  const cen=polys.map(centroid);
+  const isGoal=cen.map(c=>Math.hypot(c.x-cx,c.y-cy)<goalR);
+  if(!isGoal.some(Boolean)){let bi=0,bd=Infinity;cen.forEach((c,i)=>{const d=Math.hypot(c.x-cx,c.y-cy);if(d<bd){bd=d;bi=i;}});isGoal[bi]=true;}
+  const idx=[],nodes=[];cen.forEach((c,i)=>{if(isGoal[i])idx.push(-1);else{idx.push(nodes.length);nodes.push(c);}});
+  const edges=[],goalEdges=[],boundary=[],open=new Map();
+  const key=q=>Math.round(q[0]*1000)+','+Math.round(q[1]*1000);
+  polys.forEach((P,i)=>{
+    for(let k=0;k<P.length;k++){
+      const v1=P[k],v2=P[(k+1)%P.length],len=Math.hypot(v2[0]-v1[0],v2[1]-v1[1]);
+      if(len<1e-6)continue;
+      const k1=key(v1),k2=key(v2),ek=k1<k2?k1+'|'+k2:k2+'|'+k1,o=open.get(ek);
+      if(o){
+        open.delete(ek);
+        const segs=[['M',v1[0],v1[1]],['L',v2[0],v2[1]]],gi=isGoal[o.i],gj=isGoal[i];
+        if(gi&&gj)continue;
+        if(gi||gj)goalEdges.push({a:idx[gi?i:o.i],segs,len});
+        else edges.push({a:idx[o.i],b:idx[i],segs,len});
+      }else open.set(ek,{i,v1,v2,len});
+    }
+  });
+  open.forEach(o=>{
+    if(isGoal[o.i])return;
+    const c=cen[o.i],mx=(o.v1[0]+o.v2[0])/2,my=(o.v1[1]+o.v2[1])/2;
+    let nx=-(o.v2[1]-o.v1[1])/o.len,ny=(o.v2[0]-o.v1[0])/o.len;
+    if(nx*(mx-c.x)+ny*(my-c.y)<0){nx=-nx;ny=-ny;}
+    boundary.push({a:idx[o.i],segs:[['M',o.v1[0],o.v1[1]],['L',o.v2[0],o.v2[1]]],len:o.len,mx,my,nx,ny});
+  });
+  return{nodes,edges,goalEdges,boundary};
+}
+
+/* concentric rings (theta maze): built directly, with arcs */
+function ringLayout(cx,cy,H,p,R0){
+  const rings=[];let r=R0,n=Math.max(8,Math.round(2*Math.PI*R0/p/4)*4);
+  while(r+p<=H+0.01){if(rings.length&&2*Math.PI*r/n>=2*p)n*=2;rings.push({r0:r,r1:r+p,n});r+=p;}
+  if(!rings.length)throw new Error('The finish area fills the whole poster. Make it smaller.');
+  let N=0;rings.forEach(g=>{g.start=N;N+=g.n;});
+  const arc=(rr,a0,a1)=>[['M',cx+rr*Math.cos(a0),cy+rr*Math.sin(a0)],['A',cx,cy,rr,a0,a1]];
+  const nodes=[],edges=[],goalEdges=[],boundary=[];
+  rings.forEach((g,k)=>{
+    const D=2*Math.PI/g.n,rm=(g.r0+g.r1)/2;
+    for(let j=0;j<g.n;j++){
+      const am=(j+.5)*D;nodes.push({x:cx+rm*Math.cos(am),y:cy+rm*Math.sin(am)});
+      const a=(j+1)*D;
+      edges.push({a:g.start+j,b:g.start+(j+1)%g.n,segs:[['M',cx+g.r0*Math.cos(a),cy+g.r0*Math.sin(a)],['L',cx+g.r1*Math.cos(a),cy+g.r1*Math.sin(a)]],len:p});
+      if(k===0)goalEdges.push({a:g.start+j,segs:arc(g.r0,j*D,(j+1)*D),len:g.r0*D});
+      if(k+1<rings.length){
+        const h=rings[k+1],m=h.n/g.n,Dh=2*Math.PI/h.n;
+        for(let t=0;t<m;t++){const jj=j*m+t;edges.push({a:g.start+j,b:h.start+jj,segs:arc(h.r0,jj*Dh,(jj+1)*Dh),len:h.r0*Dh});}
+      }else{
+        boundary.push({a:g.start+j,segs:arc(g.r1,j*D,(j+1)*D),len:g.r1*D,mx:cx+g.r1*Math.cos(am),my:cy+g.r1*Math.sin(am),nx:Math.cos(am),ny:Math.sin(am)});
+      }
+    }
+  });
+  return{nodes,edges,goalEdges,boundary};
+}
+
+/* ---------- maze growth: four regions grown together from four center doors ---------- */
+function better(a,b){if(a.ok!==b.ok)return a.ok;return a.ok?a.mean>b.mean:a.rel<b.rel;}
+
+// ways to match territories to starts: every rotation, in both directions
+function assignments(P){const out=[];for(let r=0;r<P;r++){out.push(Array.from({length:P},(_,k)=>(k+r)%P));out.push(Array.from({length:P},(_,k)=>((r-k)%P+P)%P));}return out;}
+const TREES=12;
+
+/* random spanning tree of one region, grown from its center door */
+function regionTree(G,nb,region,k,door,o,rng){
+  const parent=new Map(),dist=new Map(),pass=[];
+  const n0=G.nodes[door];parent.set(door,-1);dist.set(door,Math.hypot(n0.x-o.cx,n0.y-o.cy));
+  const A=[door];
+  while(A.length){
+    const ai=rng()<o.q?Math.floor(rng()*A.length):A.length-1,c=A[ai];
+    const opts=nb[c].filter(e=>region[e[0]]===k&&!parent.has(e[0]));
+    if(!opts.length){A.splice(ai,1);continue;}
+    const [to,id]=opts[Math.floor(rng()*opts.length)],a=G.nodes[c],b=G.nodes[to];
+    parent.set(to,c);dist.set(to,dist.get(c)+Math.hypot(a.x-b.x,a.y-b.y));pass.push(id);A.push(to);
+  }
+  return{parent,dist,pass};
+}
+
+function attempt(G,nb,goalPass,o,rng){
+  const {cx,cy,tol,P}=o,N=G.nodes.length,SIDE=startAngles(P),SECTOR=sectorFor(P);
+  const region=new Int8Array(N).fill(-1);
+  // 1. one door into the finish area toward each start
+  const doors=[],used=new Set();
+  for(let k=0;k<P;k++){
+    let best=-1,bd=Infinity;
+    for(const gi of goalPass){const a=G.goalEdges[gi].a;if(used.has(a))continue;const n=G.nodes[a];
+      const d=angDiff(Math.atan2(n.y-cy,n.x-cx),SIDE[k])+rng()*0.05;if(d<bd){bd=d;best=gi;}}
+    if(best<0)return null;used.add(G.goalEdges[best].a);doors.push(best);
+  }
+  // 2. split the cells into interlocking territories grown together (smallest grows next)
+  const active=Array.from({length:P},()=>[]),size=new Array(P).fill(1);
+  doors.forEach((gi,k)=>{const a=G.goalEdges[gi].a;region[a]=k;active[k].push(a);});
+  for(;;){
+    let k=-1;for(let r=0;r<P;r++){if(!active[r].length)continue;if(k<0||size[r]<size[k])k=r;}
+    if(k<0)break;
+    const A=active[k],ai=rng()<o.q?Math.floor(rng()*A.length):A.length-1,c=A[ai];
+    const opts=nb[c].filter(e=>region[e[0]]<0);
+    if(!opts.length){A.splice(ai,1);continue;}
+    const to=opts[Math.floor(rng()*opts.length)][0];region[to]=k;A.push(to);size[k]++;
+  }
+  // 3. several candidate mazes inside each territory
+  const trees=doors.map((_,k)=>{const door=G.goalEdges[doors[k]].a,t=[];for(let i=0;i<TREES;i++)t.push(regionTree(G,nb,region,k,door,o,rng));return t;});
+  // 4. possible starts: (territory, tree, side, boundary opening)
+  const cands=[];
+  G.boundary.forEach((b,bi)=>{
+    if(!b.ok)return;const k=region[b.a];if(k<0)return;
+    const ang=Math.atan2(b.my-cy,b.mx-cx);let s=-1;for(let j=0;j<P;j++)if(angDiff(ang,SIDE[j])<=SECTOR)s=j;
+    if(s<0)return;const n=G.nodes[b.a],tail=Math.hypot(b.mx-n.x,b.my-n.y);
+    trees[k].forEach((t,ti)=>cands.push({d:t.dist.get(b.a)+tail,k,s,ti,bi}));
+  });
+  cands.sort((x,y)=>x.d-y.d);
+  // 5. for every way of matching territories to sides, find the longest set of four near-equal routes
+  let win=null;
+  for(const perm of assignments(P)){
+    const list=cands.filter(c=>perm[c.k]===c.s);
+    const cnt=new Array(P).fill(0);let have=0,l=0;
+    for(let r=0;r<list.length;r++){
+      if(cnt[list[r].k]++===0)have++;
+      while(have===P){
+        const lo=list[l].d,hi=list[r].d,mean=(lo+hi)/2,rel=(hi-lo)/mean,w={list,l,r,rel,mean,ok:rel<=tol};
+        if(!win||better(w,win))win=w;
+        if(--cnt[list[l].k]===0)have--;l++;
+      }
+    }
+  }
+  if(!win)return null;
+  const mid=(win.list[win.l].d+win.list[win.r].d)/2,pick=[];
+  for(let k=0;k<P;k++){let best=null;for(let i=win.l;i<=win.r;i++){const c=win.list[i];if(c.k!==k)continue;if(!best||Math.abs(c.d-mid)<Math.abs(best.d-mid))best=c;}pick.push(best);}
+  // 6. assemble the chosen trees
+  const parent=new Int32Array(N).fill(-1),passage=new Uint8Array(G.edges.length);
+  pick.forEach((c,k)=>{const t=trees[k][c.ti];t.parent.forEach((v,key)=>{parent[key]=v;});t.pass.forEach(id=>{passage[id]=1;});});
+  const entries=pick.slice().sort((a,b)=>a.s-b.s);           // player number follows the side: top, right, bottom, left
+  const ds=entries.map(e=>e.d),mean=ds.reduce((s,v)=>s+v,0)/P,rel=(Math.max(...ds)-Math.min(...ds))/mean;
+  return{region,parent,passage,doors,entries,rel,mean,ok:rel<=tol};
+}
+
+function makeModel(st){
+  const S=st.size*25.4,cx=S/2,cy=S/2,H=S/2-st.margin,c=st.corridor,w=st.wall,p=c+w,goalR=st.goal*p;
+  if(!(c>0&&w>0&&S>0))throw new Error('Enter a corridor width, wall line and poster size.');
+  if(H<7*p)throw new Error('The corridors are too wide for this poster. Make the corridor or margin smaller, or the poster bigger.');
+  const rng=mulberry(st.seed),shape=st.layout==='rings'?'circle':st.shape,inside=shapeTest(shape,cx,cy,H);
+  let G;
+  if(st.layout==='rings')G=ringLayout(cx,cy,H,p,goalR);
+  else{
+    const polys=st.layout==='hex'?hexPolys(cx,cy,H,p,inside):st.layout==='tri'?triPolys(cx,cy,H,p,inside)
+      :st.layout==='organic'?organicPolys(cx,cy,H,p,inside,rng):squarePolys(cx,cy,H,p,inside);
+    G=fromPolys(polys,cx,cy,goalR);
+  }
+  const minPass=0.85*p,nb=G.nodes.map(()=>[]);
+  G.edges.forEach((e,id)=>{if(e.len>=minPass){nb[e.a].push([e.b,id]);nb[e.b].push([e.a,id]);}});
+  G.boundary.forEach(b=>{
+    b.ok=false;if(b.len<minPass)return;
+    const qx=b.mx+b.nx*0.5*p,qy=b.my+b.ny*0.5*p;
+    for(let i=0;i<G.nodes.length;i++){if(i===b.a)continue;const n=G.nodes[i];if(Math.hypot(n.x-qx,n.y-qy)<0.7*p)return;}
+    b.ok=true;
+  });
+  const goalPass=[];G.goalEdges.forEach((g,i)=>{if(g.len>=minPass)goalPass.push(i);});
+  if(goalPass.length<st.players)throw new Error('The finish area is too small for this many doors. Make it larger.');
+  const o={cx,cy,q:st.branch/100,tol:st.tol/100,P:st.players};
+  let B=null;
+  for(let t=0;t<ATTEMPTS;t++){const r=attempt(G,nb,goalPass,o,rng);if(r&&(!B||better(r,B)))B=r;}
+  if(!B)throw new Error('Couldn’t place every start on this layout. Try a new maze, a smaller finish area, or a different outline.');
+  return{S,cx,cy,p,c,w,G,B,st};
+}
+
+/* ---------- drawing to a neutral display list ---------- */
+function smooth(P){
+  const s=[['M',P[0][0],P[0][1]]];
+  if(P.length===2){s.push(['L',P[1][0],P[1][1]]);return s;}
+  const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  const m0=mid(P[0],P[1]);s.push(['L',m0[0],m0[1]]);
+  for(let i=1;i<P.length-1;i++){const m=mid(P[i],P[i+1]);s.push(['Q',P[i][0],P[i][1],m[0],m[1]]);}
+  const e=P[P.length-1];s.push(['L',e[0],e[1]]);return s;
+}
+function chains(adj){
+  const seen=new Set(),out=[],key=(a,b)=>a<b?a+'_'+b:b+'_'+a;
+  for(let u=0;u<adj.length;u++){
+    if(adj[u].length===0||adj[u].length===2)continue;
+    for(const v0 of adj[u]){
+      if(seen.has(key(u,v0)))continue;
+      const ch=[u,v0];seen.add(key(u,v0));let prev=u,cur=v0;
+      while(adj[cur].length===2){const nx=adj[cur][0]===prev?adj[cur][1]:adj[cur][0];seen.add(key(cur,nx));prev=cur;cur=nx;ch.push(cur);}
+      out.push(ch);
+    }
+  }
+  return out;
+}
+function starItem(cx,cy,R,w){const pts=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?R*0.45:R;pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a)]);}
+  return{kind:'poly',pts,fill:'#F4B400',stroke:'#000000',width:Math.max(0.8,w*0.6)};}
+
+function draw(M,answer){
+  const {G,B,cx,cy,p,c,w}=M,items=[];
+  const doorSet=new Set(B.doors),entrySet=new Set(B.entries.map(e=>e.bi));
+  const minGoalD=Math.min(...G.goalEdges.map(g=>{const n=G.nodes[g.a];return Math.hypot(n.x-cx,n.y-cy);}));
+  const outPt=b=>[b.mx+b.nx*0.6*p,b.my+b.ny*0.6*p];
+  const solution=()=>B.entries.map((e,k)=>{const b=G.boundary[e.bi],P=[outPt(b)];let x=b.a;
+    while(x>=0){const n=G.nodes[x];P.push([n.x,n.y]);x=B.parent[x];}P.push([cx,cy]);
+    return{kind:'path',segs:smooth(P),stroke:COLORS[k],width:Math.max(2,p*0.3)};});
+  let starR;
+  if(M.st.style==='walls'){
+    const segs=[];
+    G.edges.forEach((e,id)=>{if(!B.passage[id])segs.push(...e.segs);});
+    G.goalEdges.forEach((g,i)=>{if(!doorSet.has(i))segs.push(...g.segs);});
+    G.boundary.forEach((b,i)=>{if(!entrySet.has(i))segs.push(...b.segs);});
+    if(answer)items.push(...solution());
+    items.push({kind:'path',segs,stroke:'#000000',width:w});
+    starR=Math.max(p*0.5,0.6*(minGoalD-p*0.5));
+  }else{
+    const pos=G.nodes.map(n=>[n.x,n.y]),adj=G.nodes.map(()=>[]);
+    for(let i=0;i<G.nodes.length;i++){const pp=B.parent[i];if(pp>=0){adj[i].push(pp);adj[pp].push(i);}}
+    const gi=pos.length;pos.push([cx,cy]);adj.push([]);
+    B.doors.forEach(d=>{const a=G.goalEdges[d].a;adj[a].push(gi);adj[gi].push(a);});
+    B.entries.forEach(e=>{const b=G.boundary[e.bi],id=pos.length;pos.push(outPt(b));adj.push([b.a]);adj[b.a].push(id);});
+    const segs=[];chains(adj).forEach(ch=>segs.push(...smooth(ch.map(i=>pos[i]))));
+    const rg=Math.max(p*0.5,minGoalD-c/2-w);
+    items.push({kind:'path',segs,stroke:'#000000',width:c+2*w});
+    items.push({kind:'circle',cx,cy,r:rg+w,fill:'#000000'});
+    items.push({kind:'path',segs,stroke:'#FFFFFF',width:c});
+    items.push({kind:'circle',cx,cy,r:rg,fill:'#FFFFFF'});
+    if(answer)items.push(...solution());
+    starR=rg*0.72;
+  }
+  items.push(starItem(cx,cy,starR,w));
+  B.entries.forEach((e,k)=>{const b=G.boundary[e.bi],x=b.mx+b.nx*1.35*p,y=b.my+b.ny*1.35*p;
+    items.push({kind:'circle',cx:x,cy:y,r:0.72*p,fill:COLORS[k]});
+    items.push({kind:'text',x,y,size:p*0.95,text:String(k+1),fill:'#FFFFFF'});});
+  return items;
+}
+
+/* ---------- SVG output ---------- */
+const fx=n=>String(+n.toFixed(2));
+function segsToD(segs){
+  let d='';
+  for(const s of segs){
+    if(s[0]==='M')d+=`M${fx(s[1])} ${fx(s[2])}`;
+    else if(s[0]==='L')d+=`L${fx(s[1])} ${fx(s[2])}`;
+    else if(s[0]==='Q')d+=`Q${fx(s[1])} ${fx(s[2])} ${fx(s[3])} ${fx(s[4])}`;
+    else if(s[0]==='A'){const [,cx,cy,r,a0,a1]=s;d+=`A${fx(r)} ${fx(r)} 0 ${Math.abs(a1-a0)>Math.PI?1:0} ${a1>a0?1:0} ${fx(cx+r*Math.cos(a1))} ${fx(cy+r*Math.sin(a1))}`;}
+  }
+  return d;
+}
+function toSVG(items,S,preview){
+  let body='';
+  for(const it of items){
+    if(it.kind==='path')body+=`<path d="${segsToD(it.segs)}" fill="none" stroke="${it.stroke}" stroke-width="${fx(it.width)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    else if(it.kind==='circle')body+=`<circle cx="${fx(it.cx)}" cy="${fx(it.cy)}" r="${fx(it.r)}" fill="${it.fill}"/>`;
+    else if(it.kind==='poly')body+=`<polygon points="${it.pts.map(q=>fx(q[0])+','+fx(q[1])).join(' ')}" fill="${it.fill}" stroke="${it.stroke}" stroke-width="${fx(it.width)}" stroke-linejoin="round"/>`;
+    else if(it.kind==='text')body+=`<text x="${fx(it.x)}" y="${fx(it.y+it.size*0.35)}" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="${fx(it.size)}" text-anchor="middle" fill="${it.fill}">${it.text}</text>`;
+  }
+  const wh=preview?'width="100%" height="100%"':`width="${fx(S)}mm" height="${fx(S)}mm"`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" ${wh} viewBox="0 0 ${fx(S)} ${fx(S)}" role="img" aria-label="Maze preview"><rect width="${fx(S)}" height="${fx(S)}" fill="#FFFFFF"/>${body}</svg>`;
+}
+
+/* ---------- PDF output (hand-built, vector, exact page size) ---------- */
+function toPDF(items,S){
+  const k=72/25.4,W=S*k,f=n=>String(+n.toFixed(3));
+  const rgb=h=>{const n=parseInt(h.slice(1),16);return[(n>>16)&255,(n>>8)&255,n&255].map(v=>f(v/255)).join(' ');};
+  const arcOps=(cx,cy,r,a0,a1)=>{let o='';const n=Math.max(1,Math.ceil(Math.abs(a1-a0)/(Math.PI/2)));
+    for(let i=0;i<n;i++){const t0=a0+(a1-a0)*i/n,t1=a0+(a1-a0)*(i+1)/n,al=4/3*Math.tan((t1-t0)/4);
+      const x0=cx+r*Math.cos(t0),y0=cy+r*Math.sin(t0),x3=cx+r*Math.cos(t1),y3=cy+r*Math.sin(t1);
+      const x1=x0-al*r*Math.sin(t0),y1=y0+al*r*Math.cos(t0),x2=x3+al*r*Math.sin(t1),y2=y3-al*r*Math.cos(t1);
+      o+=`${f(x1)} ${f(y1)} ${f(x2)} ${f(y2)} ${f(x3)} ${f(y3)} c\n`;}
+    return o;};
+  const pathOps=segs=>{let o='',cur=[0,0];
+    for(const s of segs){
+      if(s[0]==='M'){o+=`${f(s[1])} ${f(s[2])} m\n`;cur=[s[1],s[2]];}
+      else if(s[0]==='L'){o+=`${f(s[1])} ${f(s[2])} l\n`;cur=[s[1],s[2]];}
+      else if(s[0]==='Q'){const [,qx,qy,ex,ey]=s;
+        o+=`${f(cur[0]+2/3*(qx-cur[0]))} ${f(cur[1]+2/3*(qy-cur[1]))} ${f(ex+2/3*(qx-ex))} ${f(ey+2/3*(qy-ey))} ${f(ex)} ${f(ey)} c\n`;cur=[ex,ey];}
+      else if(s[0]==='A'){const [,cx,cy,r,a0,a1]=s;o+=arcOps(cx,cy,r,a0,a1);cur=[cx+r*Math.cos(a1),cy+r*Math.sin(a1)];}
+    }return o;};
+  let c=`q ${f(k)} 0 0 ${f(-k)} 0 ${f(W)} cm 1 J 1 j\n1 1 1 rg 0 0 ${f(S)} ${f(S)} re f\n`;
+  for(const it of items){
+    if(it.kind==='path')c+=`${rgb(it.stroke)} RG ${f(it.width)} w\n${pathOps(it.segs)}S\n`;
+    else if(it.kind==='circle')c+=`${rgb(it.fill)} rg\n${f(it.cx+it.r)} ${f(it.cy)} m\n${arcOps(it.cx,it.cy,it.r,0,2*Math.PI)}h f\n`;
+    else if(it.kind==='poly'){c+=`${rgb(it.fill)} rg ${rgb(it.stroke)} RG ${f(it.width)} w\n${f(it.pts[0][0])} ${f(it.pts[0][1])} m\n`;
+      for(let i=1;i<it.pts.length;i++)c+=`${f(it.pts[i][0])} ${f(it.pts[i][1])} l\n`;c+='h B\n';}
+    else if(it.kind==='text'){const tw=it.size*0.556*it.text.length;
+      c+=`BT /F1 ${f(it.size)} Tf ${rgb(it.fill)} rg 1 0 0 -1 ${f(it.x-tw/2)} ${f(it.y+it.size*0.35)} Tm (${it.text}) Tj ET\n`;}
+  }
+  c+='Q\n';
+  const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(W)} ${f(W)}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>`,
+    `<< /Length ${c.length} >>\nstream\n${c}endstream`,'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'];
+  let out='%PDF-1.4\n';const offs=[];
+  objs.forEach((o,i)=>{offs.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`;});
+  const xref=out.length;
+  out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+offs.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')
+    +`trailer\n<< /Size ${objs.length+1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return out;
+}
+
+/* ---------- UI ---------- */
+const form=document.getElementById('f'),paper=document.getElementById('paper'),race=document.getElementById('race'),
+  summary=document.getElementById('summary'),statusEl=document.getElementById('status'),answerBox=document.getElementById('answer');
+const btns=['pdfBtn','keyBtn','svgBtn'].map(id=>document.getElementById(id));
+form.seed.value=1+Math.floor(Math.random()*9999);
+let model=null,timer=null,dl=null,dlChecked=!window.claude;
+
+function readState(){
+  const n=(name,def)=>{const v=parseFloat(form[name].value);return Number.isFinite(v)?v:def;};
+  return{layout:form.layout.value,style:form.style.value,shape:form.shape.value,
+    corridor:n('corridor',15),wall:n('wall',2),size:n('size',24),margin:n('margin',40),
+    branch:n('branch',10),players:Math.min(8,Math.max(1,Math.round(n('players',4)))),goal:n('goal',2.4),tol:n('tol',2),seed:Math.max(1,Math.round(n('seed',1)))};
+}
+function regenerate(){
+  const st=readState();
+  document.getElementById('shapeSet').disabled=st.layout==='rings';
+  try{model=makeModel(st);}
+  catch(e){model=null;paper.innerHTML=`<div class="err">${e.message}</div>`;race.innerHTML='';summary.textContent='';btns.forEach(b=>b.disabled=true);return;}
+  btns.forEach(b=>b.disabled=false);updateDlUI();paint();
+}
+function paint(){
+  if(!model)return;
+  paper.innerHTML=toSVG(draw(model,answerBox.checked),model.S,true);
+  const {B,G}=model,N=G.nodes.length,deg=new Uint16Array(N);let rooms=0,dead=0;
+  for(let i=0;i<N;i++){if(B.region[i]>=0)rooms++;const pp=B.parent[i];if(pp>=0){deg[i]++;deg[pp]++;}}
+  B.doors.forEach(gi=>deg[G.goalEdges[gi].a]++);B.entries.forEach(e=>deg[G.boundary[e.bi].a]++);
+  for(let i=0;i<N;i++)if(B.region[i]>=0&&deg[i]===1)dead++;
+  race.innerHTML=B.entries.map((e,k)=>`<li><span class="badge" style="background:${COLORS[k]}">${k+1}</span><span><strong>${(e.d/1000).toFixed(2)} m</strong><span class="t">route to the star</span></span></li>`).join('');
+  summary.innerHTML=(B.entries.length>1?`Longest and shortest routes differ by ${(B.rel*100).toFixed(1)}%. `:'')+`${rooms.toLocaleString()} rooms, ${dead.toLocaleString()} dead ends.`
+    +(B.ok?'':` <span class="miss">This one missed your fairness target. Try New maze, or loosen the target.</span>`);
+}
+function schedule(){clearTimeout(timer);timer=setTimeout(regenerate,140);}
+form.addEventListener('input',schedule);
+form.addEventListener('submit',e=>e.preventDefault());
+answerBox.addEventListener('change',paint);
+document.getElementById('newBtn').addEventListener('click',()=>{form.seed.value=1+Math.floor(Math.random()*999999);regenerate();});
+
+/* downloads: viewer capability when published, plain link when opened as a local file */
+function updateDlUI(){
+  if(dlChecked&&!dl&&window.claude){btns.forEach(b=>b.disabled=true);statusEl.textContent='Downloads aren’t available in this view.';}
+}
+if(window.claude&&typeof window.claude.use==='function'){
+  window.claude.use('downloads').then(ns=>{dl=ns;dlChecked=true;updateDlUI();}).catch(()=>{dlChecked=true;updateDlUI();});
+}
+async function save(filename,data){
+  if(dl){
+    try{await dl.save({filename,data});statusEl.textContent=`Saved ${filename}`;}
+    catch(e){statusEl.textContent=e&&e.code==='declined'?'Download cancelled.':e&&e.code==='rate_limited'?'A download is already waiting for your answer.':'That download didn’t go through. Try again.';}
+    return;
+  }
+  if(!window.claude){
+    const type=filename.endsWith('.pdf')?'application/pdf':'image/svg+xml';
+    const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=filename;
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);statusEl.textContent=`Saved ${filename}`;
+  }
+}
+const baseName=()=>`race-maze-${model.st.players}p-${model.st.layout}-${model.st.style}-${model.st.seed}`;
+btns[0].addEventListener('click',()=>model&&save(baseName()+'.pdf',toPDF(draw(model,false),model.S)));
+btns[1].addEventListener('click',()=>model&&save(baseName()+'-answer-key.pdf',toPDF(draw(model,true),model.S)));
+btns[2].addEventListener('click',()=>model&&save(baseName()+(answerBox.checked?'-answer-key':'')+'.svg',toSVG(draw(model,answerBox.checked),model.S,false)));
+
+regenerate();
+</script>
+</body>
+</html>

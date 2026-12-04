@@ -1,0 +1,11 @@
+{
+  "name": "race-maze-maker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generates multiplayer race-to-the-center mazes as print-ready posters (PDF/SVG).",
+  "type": "module",
+  "scripts": {
+    "test": "node scripts/smoke-test.mjs",
+    "samples": "node scripts/smoke-test.mjs --pdf"
+  }
+}
