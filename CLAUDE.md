@@ -3,7 +3,8 @@
 ## What this is
 A single-page web tool that generates **multiplayer race mazes** for printing as large posters.
 There are two race types (`st.race`):
-- **`center`** (default 24 x 24 in): 1 to 8 players start at the same time from evenly spaced
+- **`center`** (default 24 x 24 in; also any paper preset, which can be a rectangle, with the maze centred on
+  the page and sized by the shorter side): 1 to 8 players start at the same time from evenly spaced
   openings around the edge. Each player has their own route to a star in the center, and all
   routes are close to the same length. Whoever reaches the center first wins.
 - **`lanes`**, "side by side" (default 36 x 24 in): a rectangular poster. Players start along one
@@ -105,6 +106,14 @@ Player numbering: player 1 is at the top, and numbers go clockwise. Colours come
 - The preview's aspect ratio comes from the `--ar` CSS variable (width / height), set in `regenerate()`.
 - Side by side hides the Outline and Finish area controls, swaps the square poster size for width and
   height, and disables Rings.
+- **Paper select:** the `PAPER` table (engine side, exact mm, short side first) holds US office (Letter, Legal,
+  Tabloid), US posters (18x24, 24x36, 27x40 in) and ISO A4 to A0. "Custom size" is the default and uses the inch boxes
+  as before. A preset plus the Portrait/Landscape select (default landscape for side by side, portrait for center)
+  gives `st.pageW` and `st.pageH` in mm, and `pageMM(st)` returns them, or falls back to the inch fields. Never
+  round-trip a preset through inches. For a preset the inch boxes only display the value (2 decimals), and
+  typing in any size box switches the select back to Custom. Center on a preset hides the square size box.
+- The "corridors are too wide" error (both models) names the widest corridor that fits with the current wall
+  line and margin (`tooWide`). It never changes the corridor or margin itself.
 - **Downloads:** when the page runs as a published claude.ai artifact, it uses
   `window.claude.use('downloads')`. When opened as a local file it falls back to a Blob link.
   Outside claude.ai only the fallback matters. The `window.claude` branch can be removed if this
@@ -130,7 +139,7 @@ Player numbering: player 1 is at the top, and numbers go clockwise. Colours come
 8. Hosting: GitHub Pages would give students and teachers a link.
 
 ## Conventions
-- Units are mm throughout the engine. Inches appear only in the poster-size input.
+- Units are mm throughout the engine. Inches appear only in the poster-size inputs and the paper names.
 - Keep the app openable as a single static file unless there's a strong reason to add a build step.
 - Run `npm test` after any engine change. Eyeball `npm run samples` output for visual regressions
   (`pdftoppm -r 30 -png out/square-4p.pdf preview` is handy).
