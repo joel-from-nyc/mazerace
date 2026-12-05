@@ -111,7 +111,10 @@ Player numbering: player 1 is at the top, and numbers go clockwise. Colours come
   as before. A preset plus the Portrait/Landscape select (default landscape for side by side, portrait for center)
   gives `st.pageW` and `st.pageH` in mm, and `pageMM(st)` returns them, or falls back to the inch fields. Never
   round-trip a preset through inches. For a preset the inch boxes only display the value (2 decimals), and
-  typing in any size box switches the select back to Custom. Center on a preset hides the square size box.
+  typing in any size box switches the select back to Custom. Custom shows the width and height boxes for both races (the square `size` input stays in the
+  form, hidden and unused). For center on Custom, `readState` sets `pageW`/`pageH` from width and height, so the engine
+  sees a rectangle and sizes the maze by the shorter side. Defaults are 24 x 24 (center) and 36 x 24 (side by side); changing
+  race on Custom swaps in the new race's defaults unless the owner has typed a size. Center on a preset hides the boxes.
 - The "corridors are too wide" error (both models) names the widest corridor that fits with the current wall
   line and margin (`tooWide`). It never changes the corridor or margin itself.
 - **Downloads:** when the page runs as a published claude.ai artifact, it uses
