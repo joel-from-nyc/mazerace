@@ -194,19 +194,18 @@ button:disabled{opacity:.45;cursor:not-allowed}
         </div>
         <small id="paperNote">Pick a standard size, or Custom size to type your own.</small>
       </div>
-      <div class="field" id="sizeField">
+      <div class="field" id="sizeField" hidden>
         <label for="size">Poster (in)</label>
         <input type="number" id="size" name="size" min="8" max="72" step="any" value="24">
-        <small>Square, this many inches per side</small>
-      </div>
-      <div class="field" id="widthField" hidden>
+              </div>
+      <div class="field" id="widthField">
         <label for="width">Poster width (in)</label>
-        <input type="number" id="width" name="width" min="8" max="120" step="any" value="36">
+        <input type="number" id="width" name="width" min="8" max="120" step="any" value="24">
       </div>
-      <div class="field" id="heightField" hidden>
+      <div class="field" id="heightField">
         <label for="height">Poster height (in)</label>
         <input type="number" id="height" name="height" min="8" max="120" step="any" value="24">
-        <small id="dirNote">Start on the left, finish on the right</small>
+        <small id="dirNote"></small>
       </div>
       <div class="field">
         <label for="margin">Margin (mm)</label>
@@ -801,8 +800,8 @@ function presetMM(){
 }
 function readState(){
   const n=(name,def)=>{const v=parseFloat(form[name].value);return Number.isFinite(v)?v:def;};
-  const pm=presetMM();
-  return{race:form.race.value,paper:form.paper.value,orient:form.orient.value,pageW:pm?pm[0]:undefined,pageH:pm?pm[1]:undefined,
+  const pm=presetMM(),cw=!pm&&form.race.value==='center';
+  return{race:form.race.value,paper:form.paper.value,orient:form.orient.value,pageW:pm?pm[0]:cw?n('width',24)*25.4:undefined,pageH:pm?pm[1]:cw?n('height',24)*25.4:undefined,
     layout:form.layout.value,style:form.style.value,shape:form.shape.value,
     corridor:n('corridor',15),wall:n('wall',2),size:n('size',24),width:n('width',36),height:n('height',24),margin:n('margin',40),
     branch:n('branch',10),players:Math.min(8,Math.max(1,Math.round(n('players',4)))),goal:n('goal',2.4),tol:n('tol',2),seed:Math.max(1,Math.round(n('seed',1)))};
@@ -840,10 +839,13 @@ function regenerate(){
   document.getElementById('shapeSet').hidden=lanes;
   document.getElementById('shapeSet').disabled=st.layout==='rings';
   document.getElementById('goalField').hidden=lanes;
-  document.getElementById('sizeField').hidden=lanes||preset;
-  document.getElementById('widthField').hidden=!lanes;
-  document.getElementById('heightField').hidden=!lanes;
-  document.getElementById('dirNote').textContent=pw>=ph?'Start on the left, finish on the right':'Start at the top, finish at the bottom';
+  // the square size box stays hidden (st.size is unused); both races take width and height, except the centre race on a preset
+  document.getElementById('widthField').hidden=!lanes&&preset;
+  document.getElementById('heightField').hidden=!lanes&&preset;
+  const dn=document.getElementById('dirNote');
+  dn.textContent=lanes?(pw>=ph?'Start on the left, finish on the right':'Start at the top, finish at the bottom')
+    :pw!==ph?'The maze is centred, sized by the shorter side':'';
+  dn.hidden=!dn.textContent;
   paper.style.setProperty('--ar',pw>0&&ph>0?pw/ph:1);
   try{model=makeModel(st);}
   catch(e){
@@ -868,12 +870,21 @@ function paint(){
 }
 function schedule(){clearTimeout(timer);timer=setTimeout(regenerate,140);}
 // typing in any size box means a custom size; changing the race picks that race's usual orientation
+let sizeTyped=false;
 form.addEventListener('input',e=>{
   const nm=e.target.name;
   offerNext=nm==='paper'||nm==='orient';
   hideFitNote();
-  if(nm==='size'||nm==='width'||nm==='height')form.paper.value='custom';
-  else if(nm==='race')form.orient.value=form.race.value==='lanes'?'landscape':'portrait';
+  if(nm==='size'||nm==='width'||nm==='height'){form.paper.value='custom';sizeTyped=true;}
+  else if(nm==='race'){
+    form.orient.value=form.race.value==='lanes'?'landscape':'portrait';
+    // on Custom, swap the other race's untouched default size for this race's; a size the owner typed is kept
+    const lanes=form.race.value==='lanes',w=form.width.value,h=form.height.value;
+    if(form.paper.value==='custom'&&!sizeTyped){
+      if(lanes&&w==='24'&&h==='24'){form.width.value=36;form.height.value=24;}
+      else if(!lanes&&w==='36'&&h==='24'){form.width.value=24;form.height.value=24;}
+    }
+  }
   schedule();
 });
 form.addEventListener('submit',e=>e.preventDefault());
@@ -917,7 +928,7 @@ async function save(filename,data){
 }
 const baseName=()=>{const st=model.st,preset=!!PAPER_BY_KEY[st.paper];return st.race==='lanes'
   ?`side-race-${st.players}p-${st.layout}-${st.style}-${preset?st.paper+'-'+st.orient:st.width+'x'+st.height+'in'}-${st.seed}`
-  :`race-maze-${st.players}p-${st.layout}-${st.style}${preset?'-'+st.paper+'-'+st.orient:''}-${st.seed}`;};
+  :`race-maze-${st.players}p-${st.layout}-${st.style}${preset?'-'+st.paper+'-'+st.orient:st.width!==st.height?'-'+st.width+'x'+st.height+'in':''}-${st.seed}`;};
 btns[0].addEventListener('click',()=>model&&save(baseName()+'.pdf',toPDF(draw(model,false),model.W,model.H)));
 btns[1].addEventListener('click',()=>model&&save(baseName()+'-answer-key.pdf',toPDF(draw(model,true),model.W,model.H)));
 btns[2].addEventListener('click',()=>model&&save(baseName()+(answerBox.checked?'-answer-key':'')+'.svg',toSVG(draw(model,answerBox.checked),model.W,model.H,false)));
